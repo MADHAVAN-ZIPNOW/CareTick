@@ -21,6 +21,9 @@ abstract class Voice {
   Future<void> stop();
 
   String? get problem;
+
+  /// How loud the microphone is right now, from 0 to 1.
+  double get level;
 }
 
 class DeviceVoice implements Voice {
@@ -33,7 +36,11 @@ class DeviceVoice implements Voice {
   @override
   String? problem;
 
+  @override
+  double level = 0;
+
   void _done() {
+    level = 0;
     final heard = _heard;
     if (heard != null && !heard.isCompleted) heard.complete(_words);
   }
@@ -62,6 +69,8 @@ class DeviceVoice implements Voice {
     }
     final heard = _heard = Completer<String>();
     await _speech.listen(
+      // Android reports roughly -2 (quiet) to 10 (loud).
+      onSoundLevelChange: (value) => level = ((value + 2) / 12).clamp(0, 1),
       onResult: (result) {
         _words = result.recognizedWords;
         onWords(_words);
@@ -91,7 +100,7 @@ class DeviceVoice implements Voice {
   Future<void> speak(String text) async {
     final tamil = RegExp(r'[\u0B80-\u0BFF]').hasMatch(text);
     await _tts.awaitSpeakCompletion(true);
-    await _tts.setLanguage(tamil ? 'ta-IN' : 'en-IN');
+    await _tts.setLanguage(tamil ? 'ta-IN' : 'en-US');
     await _tts.setSpeechRate(0.5);
     await _tts.speak(text);
   }

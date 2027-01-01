@@ -9,10 +9,11 @@ import 'talk.dart';
 /// Ask anything: answers come from the saved entries and from the web. One
 /// question and its answer per page, with Previous and Next.
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.store, this.api});
+  const ChatPage({super.key, required this.store, this.api, this.onNewChat});
 
   final Store store;
   final SheetApi? api;
+  final VoidCallback? onNewChat;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -84,6 +85,15 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (turn.at != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                uploadedAt(turn.at!),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ),
           bubble(turn.question, colors.primaryContainer, Alignment.centerRight),
           bubble(
             turn.answer,
@@ -133,30 +143,54 @@ class _ChatPageState extends State<ChatPage> {
         pageBuilder: (context, start, end) => _turn(_turns[start]),
       );
     }
+    // Same width, one under another, so the suggestions line up.
     return Center(
       child: FittedBox(
         fit: BoxFit.scaleDown,
-        child: Column(
-          children: [
-            Text(
-              'Hi ${widget.store.firstName}!',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-            ),
-            const Text(
-              'Ask about your work, or anything else',
-              style: TextStyle(color: AppColors.muted),
-            ),
-            const SizedBox(height: 12),
-            for (final q in const [
-              'What did I save today?',
-              'Which documents are often incomplete?',
-              'What is a partograph?',
-            ])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: ActionChip(label: Text(q), onPressed: () => _send(q)),
+        child: SizedBox(
+          width: 320,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Hi ${widget.store.firstName}!',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-          ],
+              const Text(
+                'Ask about your work, or anything else',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.muted),
+              ),
+              const SizedBox(height: 18),
+              for (final (icon, q) in const [
+                (Icons.today_outlined, 'What did I save today?'),
+                (
+                  Icons.rule_outlined,
+                  'Which documents are often incomplete?',
+                ),
+                (Icons.help_outline, 'What is a partograph?'),
+              ])
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                    ),
+                    onPressed: () => _send(q),
+                    icon: Icon(icon, size: 20),
+                    label: Text(q),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -165,6 +199,29 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            TextButton.icon(
+              onPressed: () => Scaffold.of(context).openDrawer(),
+              icon: const Icon(Icons.menu_rounded),
+              label: const Text('Chats'),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: _asking != null
+                  ? null
+                  : () async {
+                      await widget.store.newChat();
+                      widget.onNewChat?.call();
+                    },
+              icon: const Icon(Icons.add_comment_outlined),
+              label: const Text('New chat'),
+            ),
+          ],
+        ),
+      ),
       Expanded(child: _body()),
       if (_error != null)
         Padding(

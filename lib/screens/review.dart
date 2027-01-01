@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
+import 'forms.dart';
 import 'pager.dart';
-import 'photo.dart';
 
 /// The nurse checks every mark here before anything is written to the sheet.
 class ReviewScreen extends StatefulWidget {
@@ -21,6 +21,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   static const _rowHeight = 60.0;
 
   late final _room = TextEditingController(text: widget.entry.room);
+  late final _patient = TextEditingController(text: widget.entry.patient);
   final _pages = PageController();
   int _perPage = 1;
   bool _saving = false;
@@ -30,6 +31,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   @override
   void dispose() {
     _room.dispose();
+    _patient.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -49,6 +51,9 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 
   Future<void> _pickMark(int index) async {
+    final name = entry.names[index];
+    final pages = entry.pagesOf(name);
+    final reason = entry.pages.isEmpty ? '' : reasonFor(pages);
     final mark = await showModalBottomSheet<Mark>(
       context: context,
       isScrollControlled: true,
@@ -59,16 +64,34 @@ class _ReviewScreenState extends State<ReviewScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
               child: Text(
-                documentNames[index],
+                name,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
+            if (reason.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  reason,
+                  maxLines: 5,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.muted),
+                ),
+              ),
+            if (pages.isNotEmpty)
+              TextButton.icon(
+                onPressed: () => showPages(context, name, pages),
+                icon: const Icon(Icons.image_outlined),
+                label: const Text('See photo'),
+              ),
             for (final m in Mark.values.where((m) => m != Mark.unclear))
               ListTile(
-                leading: _Chip(m),
+                dense: true,
+                leading: MarkChip(m),
                 title: Text(m.label),
                 onTap: () => Navigator.pop(context, m),
               ),
@@ -76,22 +99,26 @@ class _ReviewScreenState extends State<ReviewScreen> {
         ),
       ),
     );
-    if (mark != null) setState(() => entry.marks[index] = mark);
+    if (mark != null) setState(() => entry.setMark(index, mark));
   }
 
   Future<void> _save() async {
     entry.room = _room.text.trim();
+    entry.patient = _patient.text.trim();
     if (entry.room.isEmpty) return _tell('Enter the room number.');
-    final unclear = entry.marks.indexOf(Mark.unclear);
+    final unclear = [
+      for (var i = 0; i < entry.names.length; i++) entry.markAt(i),
+    ].indexOf(Mark.unclear);
     if (unclear >= 0) {
       _pages.jumpToPage(unclear ~/ _perPage);
-      return _tell('Please check "${documentNames[unclear]}" first.');
+      return _tell('Please check "${entry.names[unclear]}" first.');
     }
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
     try {
       if (!entry.sample) await SheetApi(widget.store).save(entry);
+      await widget.store.addNewForms(entry.extra.keys);
       await widget.store.addHistory(entry);
       messenger.showSnackBar(
         SnackBar(
@@ -109,27 +136,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
   }
 
-  void _showPhoto() {
-    final path = entry.photoPath;
-    if (path == null) return;
-    Navigator.of(context)
-        .push(MaterialPageRoute(builder: (_) => PhotoScreen(path: path)));
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(
-        title: const Text('Check the marks'),
-        actions: [
-          IconButton(
-            tooltip: 'See photo',
-            onPressed: _showPhoto,
-            icon: const Icon(Icons.image_outlined),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Check the marks')),
       body: SafeArea(
         child: Column(
           children: [
@@ -150,6 +161,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   ),
                 ),
               ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: TextField(
+                controller: _patient,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Patient name',
+                  isDense: true,
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
               child: Row(
@@ -184,10 +206,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
               child: LayoutBuilder(
                 builder: (context, box) {
                   _perPage = ((box.maxHeight - Pager.barHeight) ~/ _rowHeight)
-                      .clamp(1, 37);
+                      .clamp(1, entry.names.length);
                   return Pager(
                     controller: _pages,
-                    itemCount: documentNames.length,
+                    itemCount: entry.names.length,
                     perPage: _perPage,
                     pageBuilder: (context, start, end) => Column(
                       children: [for (var i = start; i < end; i++) _row(i)],
@@ -228,13 +250,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
             ),
             Expanded(
               child: Text(
-                documentNames[i],
+                entry.names[i],
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
             const SizedBox(width: 8),
-            _Chip(entry.marks[i]),
+            MarkChip(entry.markAt(i)),
           ],
         ),
       ),
@@ -242,8 +264,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip(this.mark);
+class MarkChip extends StatelessWidget {
+  const MarkChip(this.mark, {super.key});
 
   final Mark mark;
 

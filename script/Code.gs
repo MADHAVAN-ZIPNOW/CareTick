@@ -18,6 +18,7 @@
       var code = property_('ACCESS_CODE');
       if (body.accessCode !== code) throw new Error('Wrong access code.');
       if (body.action === 'scan') return reply_(scan_(body));
+      if (body.action === 'page') return reply_(page_(body));
       if (body.action === 'chat') return reply_(chat_(body));
       if (body.action === 'write') return reply_(write_(body));
       if (body.action === 'pull') return reply_(pull_());
@@ -80,6 +81,29 @@
     if (status !== 200 || !result.ok) {
       var detail = typeof result.detail === 'string' ? ': ' + result.detail : '';
       throw new Error('The photo could not be read (' + status + ')' + detail);
+    }
+    return result;
+  }
+
+  /** Reads one photographed page of a patient file. */
+  function page_(body) {
+    if (!body.image || !body.forms || !body.forms.length) {
+      throw new Error('The photo did not arrive.');
+    }
+    var response = callTeamPulse_(
+      { image: body.image, mimeType: body.mimeType || 'image/jpeg', forms: body.forms },
+      'page'
+    );
+    var status = response.getResponseCode();
+    var result;
+    try {
+      result = JSON.parse(response.getContentText());
+    } catch (err) {
+      throw new Error('Team Pulse is not ready (' + status + '). Please try again in a minute.');
+    }
+    if (status !== 200 || !result.ok) {
+      var detail = typeof result.detail === 'string' ? ': ' + result.detail : '';
+      throw new Error('The page could not be read (' + status + ')' + detail);
     }
     return result;
   }

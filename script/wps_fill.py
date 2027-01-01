@@ -63,9 +63,12 @@ def letter(column):  # 0 is A
     return name
 
 
+ROWS = 200  # the form list can grow
+
+
 def read():
-    grid = xl("A1:AZ60", sheet_name=SHEET).values.tolist()
-    grid += [[] for _ in range(60 - len(grid))]
+    grid = xl(f"A1:AZ{ROWS}", sheet_name=SHEET).values.tolist()
+    grid += [[] for _ in range(ROWS - len(grid))]
     return [list(row) + [None] * (52 - len(row)) for row in grid]
 
 
@@ -74,10 +77,7 @@ def fill(entry):
     head = next((r for r in range(58) if key(grid[r][1]) == "name of documents"), None)
     if head is None:
         raise RuntimeError('"Name of documents" was not found in column B.')
-    rows = {key(grid[r][1]): r for r in range(head + 2, 60) if key(grid[r][1])}
-    missing = [m["name"] for m in entry["rows"] if key(m["name"]) not in rows]
-    if missing:
-        raise RuntimeError("Not in the sheet: " + ", ".join(missing))
+    rows = {key(grid[r][1]): r for r in range(head + 2, ROWS) if key(grid[r][1])}
 
     date = datetime.date.fromisoformat(entry["date"])
     wanted = (date.month, date.day)
@@ -91,7 +91,22 @@ def fill(entry):
     if column is None:
         raise RuntimeError("There is no empty column left.")
 
-    marks = {rows[key(m["name"])]: MARKS[m["status"]] for m in entry["rows"]}
+    # A form the sheet does not have yet gets a new row under the last one.
+    last = max(rows.values()) if rows else head + 1
+    for m in entry["rows"]:
+        if key(m["name"]) in rows:
+            continue
+        number = text(grid[last][0])
+        last += 1
+        rows[key(m["name"])] = last
+        write_xl([[m["name"]]], f"B{last + 1}", sheet_name=SHEET)
+        if number.isdigit():
+            write_xl([[int(number) + 1]], f"A{last + 1}", sheet_name=SHEET)
+            grid[last][0] = int(number) + 1
+
+    # Forms with no photo are N/A, whether or not the app knows their name.
+    marks = {r: "N/A" for r in rows.values()}
+    marks.update({rows[key(m["name"])]: MARKS[m["status"]] for m in entry["rows"]})
     first, last = min(marks), max(marks)
     values = [[marks.get(r, text(grid[r][column]))] for r in range(first, last + 1)]
     col = letter(column)

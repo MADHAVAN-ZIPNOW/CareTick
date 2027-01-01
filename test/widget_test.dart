@@ -5,12 +5,16 @@ import 'dart:ui' as ui;
 
 import 'package:caretick/main.dart';
 import 'package:caretick/models.dart';
+import 'package:caretick/screens/capture.dart';
 import 'package:caretick/screens/crop.dart';
+import 'package:caretick/screens/forms.dart';
 import 'package:caretick/screens/profile.dart';
 import 'package:caretick/screens/review.dart';
 import 'package:caretick/screens/talk.dart';
 import 'package:caretick/voice.dart';
 import 'package:caretick/services.dart';
+import 'package:caretick/share.dart';
+import 'package:archive/archive.dart';
 import 'package:caretick/theme.dart';
 import 'package:caretick/update.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +30,9 @@ class FakeVoice implements Voice {
 
   @override
   String? get problem => null;
+
+  @override
+  double get level => 0.5;
 
   @override
   Future<String> listen({
@@ -67,7 +74,7 @@ void main() {
     await tester.ensureVisible(find.text('Sign up'));
     await tester.tap(find.text('Sign up'));
     await tester.pumpAndSettle();
-    expect(find.text('Take photo of the chart'), findsOneWidget);
+    expect(find.text('Photograph the patient file'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -212,19 +219,124 @@ void main() {
     });
   }
 
-  test('rows are matched by name, whatever order the chart uses', () {
-    final entry = SheetApi.parseScan({
-      'room': '202',
-      'date': '2026-12-22',
-      'rows': [
-        {'name': 'Pain score', 'status': 'incomplete'},
-        {'name': 'Admission Form', 'status': 'complete'},
-      ],
-    }, 'x.jpg');
-    expect(entry.marks.first, Mark.complete);
-    expect(entry.marks[32], Mark.incomplete);
-    expect(entry.marks[1], Mark.unclear, reason: 'missing rows need a check');
+  FormPage page(
+    String form, {
+    List<String> empty = const [],
+    String nurse = 'not_asked',
+    String doctor = 'signed',
+    bool readable = true,
+    String room = '',
+  }) => FormPage(
+    form: form,
+    path: 'x.jpg',
+    emptyFields: empty,
+    nurseSign: nurse,
+    doctorSign: doctor,
+    readable: readable,
+    room: room,
+    date: room.isEmpty ? '' : '2026-12-29',
+  );
+
+  test('marks follow the sheet rules', () {
+    expect(markFor([]), Mark.notApplicable);
+    expect(markFor([page('a')]), Mark.complete);
+    expect(markFor([page('a', empty: ['Weight'])]), Mark.incomplete);
+    expect(markFor([page('a', nurse: 'missing')]), Mark.incomplete);
+    expect(markFor([page('a', doctor: 'missing')]), Mark.doctorSign);
+    expect(markFor([page('a', readable: false)]), Mark.unclear);
+    expect(
+      markFor([page('a'), page('a', empty: ['Time'])]),
+      Mark.incomplete,
+      reason: 'the back side counts too',
+    );
   });
+
+  test('pages are grouped by form, and new forms get their own row', () {
+    final entry = SheetEntry.fromPages([
+      page('Pain score', room: '105'),
+      page('Admission Form', room: '208'),
+      page('Consent for Photos', doctor: 'missing'),
+    ], newForms: ['Older New Form']);
+    expect(entry.room, '208', reason: 'the admission form is trusted first');
+    expect(entry.marks[0], Mark.complete);
+    expect(entry.marks[32], Mark.complete);
+    expect(entry.marks[1], Mark.notApplicable);
+    expect(entry.extra, {
+      'Older New Form': Mark.notApplicable,
+      'Consent for Photos': Mark.doctorSign,
+    });
+    final back = SheetEntry.fromJson(
+      jsonDecode(jsonEncode(entry.toJson())) as Map<String, dynamic>,
+    );
+    expect(back.names.length, 39);
+    expect(back.pagesOf('pain score'), hasLength(1));
+    expect(activityText([back]), contains("Doctor's sign missing"));
+  });
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('pages are collected, confirmed, read and listed at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      final store = await Store.open();
+      await store.connect('https://script.example/exec', 'code1');
+      final api = SheetApi(
+        store,
+        client: MockClient((request) async {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['action'], 'page');
+          expect(body['forms'], contains('Pain score'));
+          return http.Response(
+            '{"ok":true,"form":"Pain score","emptyFields":[],'
+            '"nurseSign":"missing","doctorSign":"signed","readable":true,'
+            '"room":"208","date":"2026-12-29"}',
+            200,
+          );
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CaptureScreen(
+            store: store,
+            scan: () async => ['a.jpg', 'b.jpg'],
+            prepare: (_) async => [1, 2, 3],
+            api: api,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2 pages'), findsOneWidget);
+      await tester.tap(find.byTooltip('Delete page 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 pages'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Confirm'));
+        await Future<void>.delayed(const Duration(seconds: 1));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Check the marks'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a saved patient shows each form by name at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FormsScreen(
+            entry: SheetEntry.fromPages([
+              page('Pain score', empty: ['Time'], room: '208'),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Pain score'), findsOneWidget);
+      expect(find.text('Empty: Time'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('only a newer version is offered', () async {
     expect(
@@ -316,6 +428,19 @@ void main() {
     );
   });
 
+  test('with a chat key the question goes straight to Team Pulse', () async {
+    final store = await Store.open();
+    await store.connect('https://script.example/exec', 'code1');
+    final client = MockClient((request) async {
+      expect(request.url, SheetApi.chatUrl);
+      expect(request.headers['X-App-Key'], 'k1');
+      expect(request.body, isNot(contains('code1')));
+      return http.Response('{"ok":true,"answer":"Hello."}', 200);
+    });
+    final api = SheetApi(store, client: client, chatKey: 'k1');
+    expect(await api.ask('hi', const []), 'Hello.');
+  });
+
   test('follows the redirect Apps Script sends after a POST', () async {
     final store = await Store.open();
     await store.connect('https://script.example/exec', 'code1');
@@ -338,4 +463,86 @@ void main() {
       ),
     );
   });
+
+  test('the ZIP carries the patient name, the exact time and all photos', () async {
+    final folder = Directory.systemTemp.createTempSync('caretick_zip');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final photo = File('${folder.path}/a.jpg')..writeAsBytesSync([1, 2, 3]);
+    final entry = SheetEntry(
+      room: '208',
+      date: DateTime(2026, 12, 29),
+      marks: SheetApi.exampleMarks(),
+      patient: 'Test Patient',
+      savedAt: DateTime(2027, 1, 2, 15, 5, 9),
+      pages: [
+        for (var i = 0; i < 2; i++)
+          FormPage.fromJson({'form': 'Pain score'}, photo.path),
+      ],
+    );
+    final zip = await zipEntry(entry, folder);
+    expect(zip.path, endsWith('Test_Patient_2027-01-02_15-05-09.zip'));
+    final names = ZipDecoder().decodeBytes(zip.readAsBytesSync()).files
+        .map((f) => f.name);
+    expect(names, ['Pain score 1.jpg', 'Pain score 2.jpg']);
+    expect(uploadedAt(entry.savedAt), '2-Jan-2027, 3:05:09 PM');
+  });
+
+  test('chats can be started, searched, pinned, dated and deleted', () async {
+    SharedPreferences.setMockInitialValues({
+      'chat': ['{"question":"old one","answer":"yes"}'],
+    });
+    final store = await Store.open();
+    expect(store.chat.single.question, 'old one', reason: 'nothing is lost');
+    await store.newChat();
+    expect(store.chat, isEmpty);
+    await store.addChat(ChatTurn('about Meena', 'ok', DateTime(2027, 1, 2)));
+    expect(store.chats, hasLength(2));
+    expect(store.chats.where((c) => c.matches('meena')), hasLength(1));
+    final meena = store.chats.firstWhere((c) => c.matches('meena'));
+    expect(meena.within(DateTime(2027, 1, 2), DateTime(2027, 1, 2)), isTrue);
+    expect(meena.within(DateTime(2027, 1, 3), DateTime(2027, 1, 4)), isFalse);
+    final old = store.chats.firstWhere((c) => c.matches('old one'));
+    await store.pinChat(old.id, true);
+    expect(store.chats.first.title, 'old one');
+    await store.deleteChat(meena.id);
+    expect(store.chats, hasLength(1));
+    expect(store.chat, isEmpty);
+  });
+
+  test('a patient named in the question is sent first', () {
+    SheetEntry entry(String room, String patient) => SheetEntry(
+      room: room,
+      date: DateTime(2026, 12, 29),
+      marks: SheetApi.exampleMarks(),
+      patient: patient,
+    );
+    final text = activityText([
+      entry('101', 'Kavitha'),
+      entry('102', 'Mrs. Meena R'),
+    ], 'any doubt in meena file?');
+    expect(text.indexOf('Room 102'), lessThan(text.indexOf('Room 101')));
+  });
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('the chat side panel opens and starts a new chat at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      final store = await Store.open();
+      await store.signUp('Priya', 'priya@example.com', 'secret123');
+      await store.addChat(const ChatTurn('hello', 'Hi Priya'));
+      await tester.pumpWidget(CareTickApp(store: store));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chats'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search chats'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'New chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('What is a partograph?'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

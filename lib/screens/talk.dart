@@ -1,13 +1,10 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
 import '../voice.dart';
-
-enum TalkState { idle, listening, thinking, speaking }
+import 'sand_orb.dart';
 
 /// Live talk: it listens, answers aloud and listens again. Tap the circle to
 /// stop or to interrupt.
@@ -22,16 +19,10 @@ class TalkScreen extends StatefulWidget {
   State<TalkScreen> createState() => _TalkScreenState();
 }
 
-class _TalkScreenState extends State<TalkScreen>
-    with SingleTickerProviderStateMixin {
+class _TalkScreenState extends State<TalkScreen> {
   late final Voice _voice = widget.voice ?? DeviceVoice();
   late final SheetApi _api = widget.api ?? SheetApi(widget.store);
-  late final _wave = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
-  )..repeat();
-
-  TalkState _state = TalkState.idle;
+  OrbPhase _state = OrbPhase.idle;
   String _heard = '';
   String _reply = '';
 
@@ -48,11 +39,10 @@ class _TalkScreenState extends State<TalkScreen>
   void dispose() {
     _turn++;
     _voice.stop();
-    _wave.dispose();
     super.dispose();
   }
 
-  void _show(TalkState state) => setState(() => _state = state);
+  void _show(OrbPhase state) => setState(() => _state = state);
 
   Future<void> _talk() async {
     final turn = ++_turn;
@@ -60,7 +50,7 @@ class _TalkScreenState extends State<TalkScreen>
     try {
       while (!old()) {
         setState(() {
-          _state = TalkState.listening;
+          _state = OrbPhase.listening;
           _heard = '';
         });
         final words = await _voice.listen(
@@ -72,17 +62,20 @@ class _TalkScreenState extends State<TalkScreen>
         if (old()) return;
         if (words.trim().isEmpty) {
           setState(() {
-            _state = TalkState.idle;
+            _state = OrbPhase.idle;
             _reply = _voice.problem ?? '';
           });
           return;
         }
-        _show(TalkState.thinking);
+        _show(OrbPhase.thinking);
         final answer = await _api.ask(words.trim(), widget.store.chat);
         await widget.store.addChat(ChatTurn(words.trim(), answer));
+        // Listen next in whatever language the answer came in, so saying
+        // "talk in Tamil" is all it takes.
+        await widget.store.setTamil(RegExp(r'[\u0B80-\u0BFF]').hasMatch(answer));
         if (old()) return;
         setState(() {
-          _state = TalkState.speaking;
+          _state = OrbPhase.speaking;
           _reply = answer;
         });
         await _voice.speak(answer);
@@ -90,13 +83,13 @@ class _TalkScreenState extends State<TalkScreen>
     } on SheetException catch (e) {
       if (old()) return;
       setState(() {
-        _state = TalkState.idle;
+        _state = OrbPhase.idle;
         _reply = e.message;
       });
     } catch (_) {
       if (old()) return;
       setState(() {
-        _state = TalkState.idle;
+        _state = OrbPhase.idle;
         _reply = 'Voice is not working on this phone. Type your question.';
       });
     }
@@ -104,162 +97,127 @@ class _TalkScreenState extends State<TalkScreen>
 
   Future<void> _tap() async {
     switch (_state) {
-      case TalkState.idle:
+      case OrbPhase.idle:
         await _talk();
-      case TalkState.listening:
+      case OrbPhase.listening:
         await _voice.finish();
-      case TalkState.thinking:
+      case OrbPhase.thinking:
         _turn++;
-        _show(TalkState.idle);
+        _show(OrbPhase.idle);
         await _voice.stop();
-      case TalkState.speaking:
+      case OrbPhase.speaking:
         _turn++;
         await _voice.stop();
         await _talk();
     }
-  }
-
-  Future<void> _language(bool tamil) async {
-    _turn++;
-    await _voice.stop();
-    await widget.store.setTamil(tamil);
-    if (mounted) await _talk();
   }
 
   String get _caption {
     final ta = widget.store.tamil;
     return switch (_state) {
-      TalkState.idle => ta ? 'பேச தட்டவும்' : 'Tap to talk',
-      TalkState.listening => ta ? 'கேட்கிறேன்…' : 'Listening…',
-      TalkState.thinking => ta ? 'யோசிக்கிறேன்…' : 'Thinking…',
-      TalkState.speaking => ta ? 'நிறுத்த தட்டவும்' : 'Tap to interrupt',
+      OrbPhase.idle => ta ? 'பேச தட்டவும்' : 'Tap to talk',
+      OrbPhase.listening => ta ? 'கேட்கிறேன்…' : 'Listening…',
+      OrbPhase.thinking => ta ? 'யோசிக்கிறேன்…' : 'Thinking…',
+      OrbPhase.speaking => ta ? 'நிறுத்த தட்டவும்' : 'Tap to interrupt',
     };
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Hi ${widget.store.firstName}')),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('English')),
-                ButtonSegment(value: true, label: Text('தமிழ்')),
-              ],
-              selected: {widget.store.tamil},
-              onSelectionChanged: (s) => _language(s.first),
-            ),
-            Expanded(
-              flex: 3,
-              child: Center(
-                child: Semantics(
-                  button: true,
-                  label: _caption,
-                  child: GestureDetector(
-                    key: const Key('orb'),
-                    onTap: _tap,
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: CustomPaint(painter: _Orb(_wave, _state)),
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: dark
+                ? const [Color(0xFF101A24), Color(0xFF12313A)]
+                : const [Colors.white, Color(0xFFE8F4F6)],
+          ),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    IconButton.outlined(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(Icons.close),
+                    ),
+                    Expanded(
+                      child: Text(
+                        'Hi ${widget.store.firstName}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 48),
+                  ],
+                ),
+                Expanded(
+                  flex: 4,
+                  child: Center(
+                    child: Semantics(
+                      button: true,
+                      label: _caption,
+                      child: GestureDetector(
+                        key: const Key('orb'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _tap,
+                        child: SandOrb(
+                          phase: _state,
+                          level: () => _voice.level,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            Text(
-              _caption,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              flex: 2,
-              child: Column(
-                children: [
-                  if (_heard.isNotEmpty)
-                    Text(
-                      _heard,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: AppColors.muted),
-                    ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: Text(
-                      _reply,
-                      overflow: TextOverflow.fade,
-                      textAlign: TextAlign.center,
-                    ),
+                Text(_caption, style: const TextStyle(fontSize: 20)),
+                const Text(
+                  'Say "talk in Tamil" or "talk in English" any time',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    children: [
+                      if (_heard.isNotEmpty)
+                        Text(
+                          _heard,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: AppColors.muted),
+                        ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: Text(
+                          _reply,
+                          overflow: TextOverflow.fade,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(140, 44),
+                  ),
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: const Text('End'),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
-}
-
-/// The circle: breathes when idle, ripples when listening or speaking and
-/// has a turning arc while thinking.
-class _Orb extends CustomPainter {
-  _Orb(this.wave, this.state) : super(repaint: wave);
-
-  final Animation<double> wave;
-  final TalkState state;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centre = size.center(Offset.zero);
-    final full = size.shortestSide / 2;
-    final t = wave.value;
-    final color = switch (state) {
-      TalkState.idle => AppColors.grey,
-      TalkState.listening => AppColors.teal,
-      TalkState.thinking => AppColors.amber,
-      TalkState.speaking => AppColors.blue,
-    };
-    final live = state == TalkState.listening || state == TalkState.speaking;
-    if (live) {
-      for (var i = 0; i < 3; i++) {
-        final p = (t + i / 3) % 1;
-        canvas.drawCircle(
-          centre,
-          full * (0.55 + 0.45 * p),
-          Paint()..color = color.withValues(alpha: 0.3 * (1 - p)),
-        );
-      }
-    }
-    final beat = sin(2 * pi * t * (state == TalkState.speaking ? 4 : 1));
-    final radius = full * (0.55 + beat * (live ? 0.05 : 0.02));
-    canvas.drawCircle(
-      centre,
-      radius,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(-0.35, -0.35),
-          colors: [Color.lerp(color, Colors.white, 0.55)!, color],
-        ).createShader(Rect.fromCircle(center: centre, radius: radius)),
     );
-    if (state == TalkState.thinking) {
-      canvas.drawArc(
-        Rect.fromCircle(center: centre, radius: full * 0.7),
-        2 * pi * t * 2,
-        pi / 2,
-        false,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..strokeCap = StrokeCap.round,
-      );
-    }
   }
-
-  @override
-  bool shouldRepaint(_Orb old) => old.state != state;
 }

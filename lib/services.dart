@@ -125,21 +125,103 @@ class Store {
   bool get tamil => _prefs.getBool('tamil') ?? false;
   Future<void> setTamil(bool on) => _prefs.setBool('tamil', on);
 
-  List<ChatTurn> get chat => [
-    for (final s in _prefs.getStringList('chat') ?? const <String>[])
-      ChatTurn.fromJson(jsonDecode(s) as Map<String, dynamic>),
-  ];
-
-  /// Oldest first; only the last 30 are kept.
-  Future<void> addChat(ChatTurn turn) {
-    final all = [
-      ...(_prefs.getStringList('chat') ?? const <String>[]),
-      jsonEncode(turn.toJson()),
+  /// Every chat kept on this phone: pinned first, then the newest.
+  List<Conversation> get chats {
+    final saved = _prefs.getStringList('chats');
+    final all = <Conversation>[
+      for (final c in saved ?? const <String>[])
+        Conversation.fromJson(jsonDecode(c) as Map<String, dynamic>),
     ];
-    return _prefs.setStringList(
-      'chat',
-      all.sublist(all.length > 30 ? all.length - 30 : 0),
+    // The one chat kept by older versions.
+    final old = _prefs.getStringList('chat');
+    if (saved == null && old != null && old.isNotEmpty) {
+      all.add(
+        Conversation(
+          id: 'first',
+          updatedAt: DateTime.now(),
+          turns: [
+            for (final t in old)
+              ChatTurn.fromJson(jsonDecode(t) as Map<String, dynamic>),
+          ],
+        ),
+      );
+    }
+    return all..sort(
+      (a, b) => a.pinned == b.pinned
+          ? b.updatedAt.compareTo(a.updatedAt)
+          : (a.pinned ? -1 : 1),
     );
+  }
+
+  /// The chat on screen. Empty means a new one, not started yet.
+  String get chatId =>
+      _prefs.getString('chatId') ??
+      (_prefs.getStringList('chats') == null ? 'first' : '');
+  Future<void> openChat(String id) => _prefs.setString('chatId', id);
+  Future<void> newChat() => openChat('');
+
+  List<ChatTurn> get chat {
+    final id = chatId;
+    for (final c in chats) {
+      if (c.id == id) return c.turns;
+    }
+    return const [];
+  }
+
+  /// Keeps 100 chats of up to 50 turns; pinned chats are never dropped.
+  Future<void> _keepChats(List<Conversation> all) {
+    var unpinned = 100 - all.where((c) => c.pinned).length;
+    return _prefs.setStringList('chats', [
+      for (final c in all)
+        if (c.pinned || unpinned-- > 0) jsonEncode(c.toJson()),
+    ]);
+  }
+
+  Future<void> addChat(ChatTurn turn) async {
+    final all = chats;
+    final now = turn.at ?? DateTime.now();
+    var current = all.where((c) => c.id == chatId).firstOrNull;
+    if (current == null) {
+      current = Conversation(
+        id: '${DateTime.now().microsecondsSinceEpoch}',
+        turns: [],
+        updatedAt: now,
+      );
+      all.add(current);
+    }
+    current.turns.add(ChatTurn(turn.question, turn.answer, now));
+    if (current.turns.length > 50) current.turns.removeAt(0);
+    current.updatedAt = now;
+    all.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    await openChat(current.id);
+    await _keepChats(all);
+  }
+
+  Future<void> pinChat(String id, bool pinned) async {
+    final all = chats;
+    for (final c in all.where((c) => c.id == id)) {
+      c.pinned = pinned;
+    }
+    await _keepChats(all);
+  }
+
+  Future<void> deleteChat(String id) async {
+    final all = chats..removeWhere((c) => c.id == id);
+    if (chatId == id) await newChat();
+    await _keepChats(all);
+  }
+
+  /// Forms added to the sheet beyond the usual list.
+  List<String> get newForms => _prefs.getStringList('newForms') ?? const [];
+  Future<void> addNewForms(Iterable<String> names) =>
+      _prefs.setStringList('newForms', {...newForms, ...names}.toList());
+
+  /// Keeps a scanned page in the app's own folder, named after its form.
+  Future<String> keepPage(String path, int patient, String form, int n) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final folder = await Directory('${dir.path}/patient_$patient').create();
+    final name = form.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').trim();
+    return (await File(path).copy('${folder.path}/$name $n.jpg')).path;
   }
 
   /// The camera saves into a temporary folder, so keep our own copy.
@@ -170,32 +252,33 @@ class SheetException implements Exception {
 /// Talks to the script deployed on the Excel sheet. The Claude key lives in
 /// that script, never inside this app.
 class SheetApi {
-  SheetApi(this.store, {http.Client? client})
+  SheetApi(this.store, {http.Client? client, this.chatKey = builtInChatKey})
     : _client = client ?? http.Client();
+
+  /// A key that may only chat. With it, questions go straight to Team Pulse,
+  /// which is quicker than going through the sheet script.
+  static const builtInChatKey = String.fromEnvironment('CHAT_KEY');
+  static final chatUrl = Uri.parse(
+    'https://team-pulse-mj1g.onrender.com/api/pool/chat',
+  );
+  final String chatKey;
 
   final Store store;
   final http.Client _client;
 
-  /// Reads a photo of the paper chart. Without a connected sheet it returns
-  /// clearly marked example data, so the app can be tried out.
-  Future<SheetEntry> scan(String photoPath) async {
-    if (!store.connected) {
-      await Future<void>.delayed(const Duration(seconds: 1));
-      return SheetEntry(
-        room: '201',
-        date: DateTime.now(),
-        marks: exampleMarks(),
-        photoPath: photoPath,
-        sample: true,
-      );
-    }
+  /// Reads one photographed page. [forms] are the names in the sheet.
+  Future<FormPage> readPage(
+    String path,
+    List<int> picture,
+    List<String> forms,
+  ) async {
     final reply = await _post({
-      'action': 'scan',
+      'action': 'page',
       'mimeType': 'image/jpeg',
-      'image': base64Encode(await File(photoPath).readAsBytes()),
-      'documents': documentNames,
+      'image': base64Encode(picture),
+      'forms': forms,
     });
-    return parseScan(reply, photoPath);
+    return FormPage.fromJson(reply, path);
   }
 
   Future<void> save(SheetEntry entry) async {
@@ -204,8 +287,8 @@ class SheetApi {
       'room': entry.room,
       'date': entry.date.toIso8601String().substring(0, 10),
       'rows': [
-        for (var i = 0; i < documentNames.length; i++)
-          {'name': documentNames[i], 'status': entry.marks[i].code},
+        for (var i = 0; i < entry.names.length; i++)
+          {'name': entry.names[i], 'status': entry.markAt(i).code},
       ],
     });
   }
@@ -215,19 +298,46 @@ class SheetApi {
     if (!store.connected) {
       throw SheetException('Connect your sheet to use the chat.');
     }
-    final reply = await _post({
-      'action': 'chat',
+    final body = <String, dynamic>{
       'question': question,
       'name': store.firstName,
-      'activity': activityText(store.history),
+      'activity': activityText(store.history, question),
       'history': [
         for (final t in earlier.skip(earlier.length > 4 ? earlier.length - 4 : 0))
           t.toJson(),
       ],
-    });
+    };
+    final reply = chatKey.isEmpty
+        ? await _post({'action': 'chat', ...body})
+        : await _direct(body);
     final answer = '${reply['answer'] ?? ''}'.trim();
     if (answer.isEmpty) throw SheetException('No answer came. Please ask again.');
     return answer;
+  }
+
+  Future<Map<String, dynamic>> _direct(Map<String, dynamic> body) async {
+    try {
+      final response = await _client
+          .post(
+            chatUrl,
+            headers: {'Content-Type': 'application/json', 'X-App-Key': chatKey},
+            body: jsonEncode(body),
+          )
+          // The server may have to wake up first.
+          .timeout(const Duration(seconds: 90));
+      final reply = jsonDecode(utf8.decode(response.bodyBytes));
+      if (response.statusCode == 200 && reply is Map<String, dynamic>) {
+        return reply;
+      }
+      final detail = reply is Map ? reply['detail'] : null;
+      throw SheetException(
+        detail is String ? detail : 'No answer came. Please ask again.',
+      );
+    } on SheetException {
+      rethrow;
+    } catch (_) {
+      throw SheetException('No answer came. Check the internet and try again.');
+    }
   }
 
   static SheetEntry parseScan(Map<String, dynamic> reply, String photoPath) {

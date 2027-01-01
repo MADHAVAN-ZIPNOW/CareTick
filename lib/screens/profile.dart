@@ -4,12 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'crop.dart';
-import 'pager.dart';
-import 'photo.dart';
 
 /// The profile picture, or the first letter of the name when there is none.
 class Avatar extends StatelessWidget {
@@ -63,19 +60,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() {});
   }
 
-  Widget _detail(IconData icon, String text) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: Row(
-      children: [
-        Icon(icon, size: 18, color: AppColors.muted),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-      ],
-    ),
-  );
-
   Widget _stat(int value, String label) => Expanded(
     child: Column(
       children: [
@@ -96,10 +80,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final entries = store.history;
-    final photos = [
-      for (final e in entries)
-        if (e.photoPath != null && File(e.photoPath!).existsSync()) e,
-    ];
     final weekAgo = DateTime.now().subtract(const Duration(days: 7));
     return Scaffold(
       appBar: AppBar(
@@ -123,7 +103,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     entries.where((e) => e.savedAt.isAfter(weekAgo)).length,
                     'This week',
                   ),
-                  _stat(photos.length, 'Photos'),
                 ],
               ),
             ),
@@ -137,9 +116,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   if (store.jobTitle.isNotEmpty)
-                    _detail(Icons.work_outline, store.jobTitle),
+                    Container(
+                      margin: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        store.jobTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                        ),
+                      ),
+                    ),
                   if (store.workplace.isNotEmpty)
-                    _detail(Icons.local_hospital_outlined, store.workplace),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        store.workplace,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                    ),
                   if (store.bio.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
@@ -160,59 +168,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            Expanded(child: _grid(photos)),
           ],
         ),
       ),
-    );
-  }
-
-  /// Chart photos, three in a row, paged so that nothing scrolls.
-  Widget _grid(List<SheetEntry> photos) {
-    if (photos.isEmpty) {
-      return const Center(child: Text('Saved chart photos appear here.'));
-    }
-    return LayoutBuilder(
-      builder: (context, box) {
-        final tile = (box.maxWidth - 4) / 3;
-        final free = box.maxHeight - Pager.barHeight;
-        final rows = (free ~/ (tile + 2)).clamp(0, 20);
-        // On a very short screen, show one row of smaller pictures.
-        final size = rows == 0 ? (free - 2).clamp(24.0, tile) : tile;
-        return Pager(
-          itemCount: photos.length,
-          perPage: (rows == 0 ? 1 : rows) * 3,
-          pageBuilder: (context, start, end) => SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              spacing: 2,
-              runSpacing: 2,
-              children: [
-                for (final e in photos.sublist(start, end))
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => PhotoScreen(
-                          path: e.photoPath!,
-                          title: 'Room ${e.room} · ${shortDate(e.date)}',
-                        ),
-                      ),
-                    ),
-                    child: Image.file(
-                      File(e.photoPath!),
-                      width: size,
-                      height: size,
-                      fit: BoxFit.cover,
-                      cacheWidth: 400,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -320,7 +278,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     String label,
     TextEditingController controller, {
     required String hint,
-    IconData? icon,
     int lines = 1,
     int? max,
     TextCapitalization capitals = TextCapitalization.words,
@@ -345,7 +302,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: const TextStyle(color: AppColors.muted),
-            prefixIcon: icon == null ? null : Icon(icon),
             counterText: lines == 1 ? '' : null,
           ),
         ),
@@ -377,13 +333,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     'Name',
                     _name,
                     hint: 'Your full name',
-                    icon: Icons.person_outline,
                   ),
                   _field(
                     'Username',
                     _username,
                     hint: 'For example priya.k',
-                    icon: Icons.alternate_email,
                     max: 30,
                     capitals: TextCapitalization.none,
                   ),
@@ -391,13 +345,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     'Job title',
                     _jobTitle,
                     hint: 'For example Ward assistant',
-                    icon: Icons.work_outline,
                   ),
                   _field(
                     'Hospital name',
                     _workplace,
                     hint: 'Where you work',
-                    icon: Icons.local_hospital_outlined,
                   ),
                   _field(
                     'Bio',

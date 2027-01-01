@@ -1,17 +1,16 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../models.dart';
 import '../services.dart';
+import '../share.dart';
 import '../theme.dart';
 import '../update.dart';
+import 'capture.dart';
 import 'chat.dart';
+import 'chat_drawer.dart';
+import 'forms.dart';
 import 'pager.dart';
 import 'profile.dart';
-import 'review.dart';
 import 'settings.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -25,7 +24,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _page = 0;
-  bool _busy = false;
+
+  /// Goes up when another chat is picked, so the chat screen starts afresh.
+  int _chat = 0;
 
   Store get store => widget.store;
 
@@ -40,37 +41,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (update != null && mounted) await showUpdatePopup(context, update);
   }
 
-  Future<void> _capture(ImageSource source) async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final photo = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 2000,
-        imageQuality: 85,
-      );
-      if (photo == null) return;
-      setState(() => _busy = true);
-      final path = await store.keepPhoto(photo.path);
-      final entry = await SheetApi(store).scan(path);
-      await navigator.push(
-        MaterialPageRoute(
-          builder: (_) => ReviewScreen(store: store, entry: entry),
-        ),
-      );
-    } on SheetException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (_) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Could not open the photo. Please try again.'),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
     if (mounted) setState(() {});
@@ -79,6 +49,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      drawer: _page == 1
+          ? ChatDrawer(store: store, onChanged: () => setState(() => _chat++))
+          : null,
+      drawerEnableOpenDragGesture: false,
       appBar: AppBar(
         title: const Row(
           children: [
@@ -108,18 +82,16 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        // Fades between Scan, History, Chat and the reading spinner.
+        // Fades between Scan, Chat and History.
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           child: KeyedSubtree(
-            key: ValueKey(_busy ? -1 : _page),
-            child: _busy
-                ? const _Reading()
-                : _page == 0
+            key: ValueKey((_page, _chat)),
+            child: _page == 0
                 ? _scanPage()
                 : _page == 1
-                ? _HistoryPage(entries: store.history)
-                : ChatPage(store: store),
+                ? ChatPage(store: store, onNewChat: () => setState(() => _chat++))
+                : _HistoryPage(entries: store.history),
           ),
         ),
       ),
@@ -131,11 +103,11 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icon(Icons.document_scanner_outlined),
             label: 'Scan',
           ),
-          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
           NavigationDestination(
             icon: Icon(Icons.chat_bubble_outline),
             label: 'Chat',
           ),
+          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
         ],
       ),
     );
@@ -168,7 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
               borderRadius: BorderRadius.circular(24),
               child: InkWell(
                 borderRadius: BorderRadius.circular(24),
-                onTap: () => _capture(ImageSource.camera),
+                onTap: () => _open(CaptureScreen(store: store)),
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -186,7 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 16),
                         Text(
-                          'Take photo of the chart',
+                          'Photograph the patient file',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -197,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Keep the whole page flat and in good light',
+                          'All the forms, one page after another',
                           style: TextStyle(color: AppColors.muted),
                         ),
                       ],
@@ -209,7 +181,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: () => _capture(ImageSource.gallery),
+            onPressed: () =>
+                _open(CaptureScreen(store: store, fromGallery: true)),
             icon: const Icon(Icons.photo_library_outlined),
             label: const Text('Choose from gallery'),
           ),
@@ -217,25 +190,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-}
-
-class _Reading extends StatelessWidget {
-  const _Reading();
-
-  @override
-  Widget build(BuildContext context) => const Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CircularProgressIndicator(),
-        SizedBox(height: 16),
-        Text(
-          'Reading the chart…',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-      ],
-    ),
-  );
 }
 
 /// Saved entries, as many as fit, with Previous and Next instead of scrolling.
@@ -249,24 +203,17 @@ class _HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<_HistoryPage> {
-  static const _rowHeight = 80.0;
-
-  Future<void> _share(SheetEntry e) async {
-    final path = e.photoPath;
-    if (path == null || !File(path).existsSync()) return;
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(path)],
-        text: 'Room ${e.room}, ${shortDate(e.date)}',
-      ),
-    );
-  }
+  static const _rowHeight = 96.0;
 
   Widget _tile(SheetEntry e) {
     final colors = Theme.of(context).colorScheme;
     return SizedBox(
       height: _rowHeight,
       child: ListTile(
+        isThreeLine: true,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => FormsScreen(entry: e)),
+        ),
         leading: CircleAvatar(
           backgroundColor: colors.primaryContainer,
           child: Text(
@@ -275,19 +222,24 @@ class _HistoryPageState extends State<_HistoryPage> {
           ),
         ),
         title: Text(
-          'Room ${e.room} · ${shortDate(e.date)}'
+          '${e.patient.isEmpty ? 'Name not read' : e.patient}'
           '${e.sample ? ' · practice' : ''}',
-          style: const TextStyle(fontWeight: FontWeight.w600),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         subtitle: Text(
-          '${e.count(Mark.complete)} complete · '
+          '${uploadedAt(e.savedAt)}\n'
+          '${e.count(Mark.complete)} done · '
           '${e.count(Mark.incomplete)} incomplete · '
-          "${e.count(Mark.doctorSign)} doctor's sign",
+          "${e.count(Mark.doctorSign)} dr sign",
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
         trailing: IconButton(
-          tooltip: 'Share photo',
+          tooltip: 'Share as ZIP',
           icon: const Icon(Icons.share_outlined),
-          onPressed: () => _share(e),
+          onPressed: () => shareEntry(context, e),
         ),
       ),
     );
