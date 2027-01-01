@@ -141,10 +141,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   if (store.workplace.isNotEmpty)
                     _detail(Icons.local_hospital_outlined, store.workplace),
                   if (store.bio.isNotEmpty)
-                    Text(
-                      store.bio,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        store.bio,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   const SizedBox(height: 10),
                   SizedBox(
