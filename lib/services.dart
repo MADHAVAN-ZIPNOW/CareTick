@@ -109,11 +109,19 @@ class Store {
   ]);
 
   /// The camera saves into a temporary folder, so keep our own copy.
-  Future<String> keepPhoto(String path, {String prefix = 'chart'}) async {
+  Future<String> keepPhoto(String path) async {
     final dir = await getApplicationDocumentsDirectory();
     final target =
-        '${dir.path}/${prefix}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        '${dir.path}/chart_${DateTime.now().millisecondsSinceEpoch}.jpg';
     return (await File(path).copy(target)).path;
+  }
+
+  /// A new file name each time, so the old picture is not shown from memory.
+  Future<String> saveProfilePhoto(List<int> png) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final target =
+        '${dir.path}/profile_${DateTime.now().millisecondsSinceEpoch}.png';
+    return (await File(target).writeAsBytes(png)).path;
   }
 }
 

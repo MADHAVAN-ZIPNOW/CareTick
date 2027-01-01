@@ -1,10 +1,14 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models.dart';
 import '../services.dart';
+import '../theme.dart';
+import 'crop.dart';
+import 'pager.dart';
 import 'photo.dart';
 
 /// The profile picture, or the first letter of the name when there is none.
@@ -18,7 +22,8 @@ class Avatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = store.photoPath;
     final image = path.isNotEmpty && File(path).existsSync()
-        ? FileImage(File(path))
+        // Decode only as large as it is shown, which keeps screens smooth.
+        ? ResizeImage(FileImage(File(path)), width: (radius * 6).round())
         : null;
     final colors = Theme.of(context).colorScheme;
     return CircleAvatar(
@@ -49,8 +54,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  int _page = 0;
-
   Store get store => widget.store;
 
   Future<void> _edit() async {
@@ -59,6 +62,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ).push(MaterialPageRoute(builder: (_) => EditProfileScreen(store: store)));
     setState(() {});
   }
+
+  Widget _detail(IconData icon, String text) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      children: [
+        Icon(icon, size: 18, color: AppColors.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    ),
+  );
 
   Widget _stat(int value, String label) => Expanded(
     child: Column(
@@ -85,10 +101,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (e.photoPath != null && File(e.photoPath!).existsSync()) e,
     ];
     final weekAgo = DateTime.now().subtract(const Duration(days: 7));
-    final about = [
-      store.jobTitle,
-      store.workplace,
-    ].where((s) => s.isNotEmpty).join(' · ');
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -124,8 +136,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     store.name,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  if (about.isNotEmpty)
-                    Text(about, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (store.jobTitle.isNotEmpty)
+                    _detail(Icons.work_outline, store.jobTitle),
+                  if (store.workplace.isNotEmpty)
+                    _detail(Icons.local_hospital_outlined, store.workplace),
                   if (store.bio.isNotEmpty)
                     Text(
                       store.bio,
@@ -160,71 +174,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return LayoutBuilder(
       builder: (context, box) {
         final tile = (box.maxWidth - 4) / 3;
-        final rows = ((box.maxHeight - 64) ~/ (tile + 2)).clamp(0, 20);
+        final free = box.maxHeight - Pager.barHeight;
+        final rows = (free ~/ (tile + 2)).clamp(0, 20);
         // On a very short screen, show one row of smaller pictures.
-        final size = rows == 0 ? (box.maxHeight - 66).clamp(24.0, tile) : tile;
-        final perPage = (rows == 0 ? 1 : rows) * 3;
-        final pages = (photos.length / perPage).ceil();
-        final page = _page.clamp(0, pages - 1);
-        return Column(
-          children: [
-            Align(
-              alignment: Alignment.topLeft,
-              child: Wrap(
-                spacing: 2,
-                runSpacing: 2,
-                children: [
-                  for (final e in photos.skip(page * perPage).take(perPage))
-                    GestureDetector(
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PhotoScreen(
-                            path: e.photoPath!,
-                            title: 'Room ${e.room} · ${shortDate(e.date)}',
-                          ),
+        final size = rows == 0 ? (free - 2).clamp(24.0, tile) : tile;
+        return Pager(
+          itemCount: photos.length,
+          perPage: (rows == 0 ? 1 : rows) * 3,
+          pageBuilder: (context, start, end) => SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 2,
+              runSpacing: 2,
+              children: [
+                for (final e in photos.sublist(start, end))
+                  GestureDetector(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PhotoScreen(
+                          path: e.photoPath!,
+                          title: 'Room ${e.room} · ${shortDate(e.date)}',
                         ),
                       ),
-                      child: Image.file(
-                        File(e.photoPath!),
-                        width: size,
-                        height: size,
-                        fit: BoxFit.cover,
-                        cacheWidth: 400,
-                      ),
                     ),
-                ],
-              ),
+                    child: Image.file(
+                      File(e.photoPath!),
+                      width: size,
+                      height: size,
+                      fit: BoxFit.cover,
+                      cacheWidth: 400,
+                    ),
+                  ),
+              ],
             ),
-            const Spacer(),
-            if (pages > 1)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: page > 0
-                            ? () => setState(() => _page = page - 1)
-                            : null,
-                        child: const Text('Previous'),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text('${page + 1} / $pages'),
-                    ),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: page < pages - 1
-                            ? () => setState(() => _page = page + 1)
-                            : null,
-                        child: const Text('Next'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
+          ),
         );
       },
     );
@@ -292,13 +275,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       } else {
         final photo = await ImagePicker().pickImage(
           source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
-          maxWidth: 800,
-          imageQuality: 85,
+          maxWidth: 1600,
+          maxHeight: 1600,
+          imageQuality: 90,
         );
-        if (photo == null) return;
-        await store.setPhoto(
-          await store.keepPhoto(photo.path, prefix: 'profile'),
+        if (photo == null || !mounted) return;
+        final cropped = await Navigator.of(context).push<Uint8List>(
+          MaterialPageRoute(builder: (_) => CropScreen(path: photo.path)),
         );
+        if (cropped == null) return;
+        await store.setPhoto(await store.saveProfilePhoto(cropped));
       }
       if (mounted) setState(() {});
     } catch (_) {
@@ -328,48 +314,105 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Widget _field(
-    TextEditingController controller,
-    String label, {
+    String label,
+    TextEditingController controller, {
+    required String hint,
+    IconData? icon,
     int lines = 1,
     int? max,
+    TextCapitalization capitals = TextCapitalization.words,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(
-      controller: controller,
-      maxLines: lines,
-      maxLength: max,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: InputDecoration(labelText: label),
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 6),
+          child: Text(
+            label,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+        TextField(
+          key: Key(label),
+          controller: controller,
+          maxLines: lines,
+          maxLength: max,
+          textCapitalization: capitals,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: const TextStyle(color: AppColors.muted),
+            prefixIcon: icon == null ? null : Icon(icon),
+            counterText: lines == 1 ? '' : null,
+          ),
+        ),
+      ],
     ),
   );
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Edit profile'),
-      actions: [TextButton(onPressed: _save, child: const Text('Save'))],
-    ),
+    appBar: AppBar(title: const Text('Edit profile')),
     body: SafeArea(
-      // Scrolls only when the keyboard or a small screen needs it.
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-        child: Column(
-          children: [
-            GestureDetector(
-              onTap: _changePhoto,
-              child: Avatar(store: store, radius: 44),
+      child: Column(
+        children: [
+          Expanded(
+            // Scrolls only when the keyboard or a small screen needs it.
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Column(
+                children: [
+                  GestureDetector(
+                    onTap: _changePhoto,
+                    child: Avatar(store: store, radius: 44),
+                  ),
+                  TextButton(
+                    onPressed: _changePhoto,
+                    child: const Text('Change photo'),
+                  ),
+                  _field(
+                    'Name',
+                    _name,
+                    hint: 'Your full name',
+                    icon: Icons.person_outline,
+                  ),
+                  _field(
+                    'Username',
+                    _username,
+                    hint: 'For example priya.k',
+                    icon: Icons.alternate_email,
+                    max: 30,
+                    capitals: TextCapitalization.none,
+                  ),
+                  _field(
+                    'Job title',
+                    _jobTitle,
+                    hint: 'For example Ward assistant',
+                    icon: Icons.work_outline,
+                  ),
+                  _field(
+                    'Hospital name',
+                    _workplace,
+                    hint: 'Where you work',
+                    icon: Icons.local_hospital_outlined,
+                  ),
+                  _field(
+                    'Bio',
+                    _bio,
+                    hint: 'A few words about you',
+                    lines: 3,
+                    max: 150,
+                    capitals: TextCapitalization.sentences,
+                  ),
+                ],
+              ),
             ),
-            TextButton(
-              onPressed: _changePhoto,
-              child: const Text('Change photo'),
-            ),
-            _field(_name, 'Name'),
-            _field(_username, 'Username', max: 30),
-            _field(_jobTitle, 'Job'),
-            _field(_workplace, 'Hospital'),
-            _field(_bio, 'Bio', lines: 3, max: 150),
-          ],
-        ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+            child: FilledButton(onPressed: _save, child: const Text('Save')),
+          ),
+        ],
       ),
     ),
   );

@@ -41,6 +41,9 @@ ThemeData appTheme([Brightness brightness = Brightness.light]) {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: surface,
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: surface,
       foregroundColor: text,

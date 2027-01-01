@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:caretick/main.dart';
 import 'package:caretick/models.dart';
+import 'package:caretick/screens/crop.dart';
 import 'package:caretick/screens/profile.dart';
 import 'package:caretick/screens/review.dart';
 import 'package:caretick/services.dart';
@@ -51,11 +54,21 @@ void main() {
       expect(find.text('priya.k'), findsOneWidget);
       await tester.tap(find.text('Edit profile'));
       await tester.pumpAndSettle();
-      final bio = find.widgetWithText(TextField, 'Bio');
+      final bio = find.byKey(const Key('Bio'));
       await tester.ensureVisible(bio);
+      for (final entry in {
+        'Job title': 'Ward assistant',
+        'Hospital name': 'City Hospital',
+      }.entries) {
+        final field = find.byKey(Key(entry.key));
+        await tester.ensureVisible(field);
+        await tester.enterText(field, entry.value);
+      }
       await tester.enterText(bio, 'Inpatient desk');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
+      expect(find.text('Ward assistant'), findsOneWidget);
+      expect(find.text('City Hospital'), findsOneWidget);
       expect(find.text('Inpatient desk'), findsOneWidget);
       expect(find.byType(Avatar), findsOneWidget);
       await tester.pageBack();
@@ -76,6 +89,56 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('crop gives a square 600 pixel photo', (tester) async {
+    usePhone(tester, const Size(360, 720));
+    final file = File('${Directory.systemTemp.path}/caretick_crop_test.png');
+
+    await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(
+        const Rect.fromLTWH(0, 0, 900, 500),
+        Paint()..color = Colors.orange,
+      );
+      final image = await recorder.endRecording().toImage(900, 500);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      await file.writeAsBytes(png!.buffer.asUint8List());
+    });
+
+    Uint8List? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => result = await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => CropScreen(path: file.path)),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 25; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+    }
+
+    await tester.tap(find.text('open'));
+    await settle();
+    await tester.tap(find.text('Use photo'));
+    await settle();
+    expect(result, isNotNull);
+    await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(result!);
+      final image = (await codec.getNextFrame()).image;
+      expect((image.width, image.height), (600, 600));
+    });
+    file.deleteSync();
+  });
 
   test('wrong password is refused', () async {
     final store = await Store.open();

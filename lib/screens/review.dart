@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
+import 'pager.dart';
 import 'photo.dart';
 
 /// The nurse checks every mark here before anything is written to the sheet.
@@ -20,7 +21,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   static const _rowHeight = 60.0;
 
   late final _room = TextEditingController(text: widget.entry.room);
-  int _first = 0;
+  final _pages = PageController();
   int _perPage = 1;
   bool _saving = false;
 
@@ -29,6 +30,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
   @override
   void dispose() {
     _room.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
@@ -82,7 +84,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     if (entry.room.isEmpty) return _tell('Enter the room number.');
     final unclear = entry.marks.indexOf(Mark.unclear);
     if (unclear >= 0) {
-      setState(() => _first = unclear - unclear % _perPage);
+      _pages.jumpToPage(unclear ~/ _perPage);
       return _tell('Please check "${documentNames[unclear]}" first.');
     }
     final navigator = Navigator.of(context);
@@ -181,19 +183,19 @@ class _ReviewScreenState extends State<ReviewScreen> {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
-                  // 72 is the height of the buttons under the rows.
-                  _perPage = ((box.maxHeight - 72) ~/ _rowHeight).clamp(1, 37);
-                  final first = _first - _first % _perPage;
-                  final last = (first + _perPage).clamp(
-                    0,
-                    documentNames.length,
-                  );
-                  return Column(
-                    children: [
-                      for (var i = first; i < last; i++) _row(i),
-                      const Spacer(),
-                      _bottomBar(),
-                    ],
+                  _perPage = ((box.maxHeight - Pager.barHeight) ~/ _rowHeight)
+                      .clamp(1, 37);
+                  return Pager(
+                    controller: _pages,
+                    itemCount: documentNames.length,
+                    perPage: _perPage,
+                    pageBuilder: (context, start, end) => Column(
+                      children: [for (var i = start; i < end; i++) _row(i)],
+                    ),
+                    lastButton: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving ? 'Saving…' : 'Save to sheet'),
+                    ),
                   );
                 },
               ),
@@ -235,47 +237,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
             _Chip(entry.marks[i]),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _bottomBar() {
-    final total = documentNames.length;
-    final hasNext = _first - _first % _perPage + _perPage < total;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: _first >= _perPage
-                  ? () => setState(
-                      () => _first = _first - _first % _perPage - _perPage,
-                    )
-                  : null,
-              child: const Text('Previous'),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: FilledButton(
-              onPressed: _saving
-                  ? null
-                  : hasNext
-                  ? () => setState(
-                      () => _first = _first - _first % _perPage + _perPage,
-                    )
-                  : _save,
-              child: Text(
-                _saving
-                    ? 'Saving…'
-                    : hasNext
-                    ? 'Next'
-                    : 'Save to sheet',
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

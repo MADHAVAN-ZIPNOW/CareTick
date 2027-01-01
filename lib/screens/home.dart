@@ -8,6 +8,7 @@ import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
 import '../update.dart';
+import 'pager.dart';
 import 'profile.dart';
 import 'review.dart';
 import 'settings.dart';
@@ -106,11 +107,18 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        child: _busy
-            ? const _Reading()
-            : _page == 0
-            ? _scanPage()
-            : _HistoryPage(entries: store.history),
+        // Fades between Scan, History and the reading spinner.
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          child: KeyedSubtree(
+            key: ValueKey(_busy ? 2 : _page),
+            child: _busy
+                ? const _Reading()
+                : _page == 0
+                ? _scanPage()
+                : _HistoryPage(entries: store.history),
+          ),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _page,
@@ -234,7 +242,7 @@ class _HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<_HistoryPage> {
-  int _page = 0;
+  static const _rowHeight = 80.0;
 
   Future<void> _share(SheetEntry e) async {
     final path = e.photoPath;
@@ -243,6 +251,37 @@ class _HistoryPageState extends State<_HistoryPage> {
       ShareParams(
         files: [XFile(path)],
         text: 'Room ${e.room}, ${shortDate(e.date)}',
+      ),
+    );
+  }
+
+  Widget _tile(SheetEntry e) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: _rowHeight,
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: colors.primaryContainer,
+          child: Text(
+            e.room,
+            style: TextStyle(fontSize: 13, color: colors.onPrimaryContainer),
+          ),
+        ),
+        title: Text(
+          'Room ${e.room} · ${shortDate(e.date)}'
+          '${e.sample ? ' · practice' : ''}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${e.count(Mark.complete)} complete · '
+          '${e.count(Mark.incomplete)} incomplete · '
+          "${e.count(Mark.doctorSign)} doctor's sign",
+        ),
+        trailing: IconButton(
+          tooltip: 'Share photo',
+          icon: const Icon(Icons.share_outlined),
+          onPressed: () => _share(e),
+        ),
       ),
     );
   }
@@ -259,76 +298,13 @@ class _HistoryPageState extends State<_HistoryPage> {
       );
     }
     return LayoutBuilder(
-      builder: (context, box) {
-        final perPage = ((box.maxHeight - 72) ~/ 80).clamp(1, 20);
-        final pages = (entries.length / perPage).ceil();
-        final page = _page.clamp(0, pages - 1);
-        return Column(
-          children: [
-            for (final e in entries.skip(page * perPage).take(perPage))
-              SizedBox(
-                height: 80,
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .primaryContainer,
-                    child: Text(
-                      e.room,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    'Room ${e.room} · ${shortDate(e.date)}'
-                    '${e.sample ? ' · practice' : ''}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${e.count(Mark.complete)} complete · '
-                    '${e.count(Mark.incomplete)} incomplete · '
-                    "${e.count(Mark.doctorSign)} doctor's sign",
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Share photo',
-                    icon: const Icon(Icons.share_outlined),
-                    onPressed: () => _share(e),
-                  ),
-                ),
-              ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: page > 0
-                          ? () => setState(() => _page = page - 1)
-                          : null,
-                      child: const Text('Previous'),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text('${page + 1} / $pages'),
-                  ),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: page < pages - 1
-                          ? () => setState(() => _page = page + 1)
-                          : null,
-                      child: const Text('Next'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+      builder: (context, box) => Pager(
+        itemCount: entries.length,
+        perPage: ((box.maxHeight - Pager.barHeight) ~/ _rowHeight).clamp(1, 20),
+        pageBuilder: (context, start, end) => Column(
+          children: [for (final e in entries.sublist(start, end)) _tile(e)],
+        ),
+      ),
     );
   }
 }
