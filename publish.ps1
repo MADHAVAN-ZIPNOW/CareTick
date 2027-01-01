@@ -18,7 +18,8 @@ $env:JAVA_TOOL_OPTIONS = '-Djavax.net.ssl.trustStoreType=Windows-ROOT'
 $flutter = 'D:\dtek\tools\flutter\bin\flutter.bat'
 & $flutter test
 if ($LASTEXITCODE) { throw 'Tests failed. Nothing was published.' }
-& $flutter build apk --release --target-platform android-arm,android-arm64
+if (-not (Test-Path secrets.json)) { throw 'secrets.json (sheet link and access code) is missing. Nothing was published.' }
+& $flutter build apk --release --target-platform android-arm,android-arm64 --dart-define-from-file=secrets.json
 if ($LASTEXITCODE) { throw 'Build failed. Nothing was published.' }
 
 Copy-Item build\app\outputs\flutter-apk\app-release.apk "$releases\caretick.apk" -Force

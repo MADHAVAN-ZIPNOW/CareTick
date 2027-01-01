@@ -73,8 +73,8 @@ class ConnectSheetScreen extends StatefulWidget {
 }
 
 class _ConnectSheetScreenState extends State<ConnectSheetScreen> {
-  late final _url = TextEditingController(text: widget.store.sheetUrl);
-  late final _code = TextEditingController(text: widget.store.accessCode);
+  late final _url = TextEditingController(text: widget.store.typedUrl);
+  late final _code = TextEditingController(text: widget.store.typedCode);
 
   @override
   void dispose() {
@@ -107,9 +107,12 @@ class _ConnectSheetScreenState extends State<ConnectSheetScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Paste the link you get after deploying the sheet script. '
-              'Leave it empty to use practice mode.',
+            Text(
+              Store.builtInUrl.isEmpty
+                  ? 'Paste the link you get after deploying the sheet script. '
+                        'Leave it empty to use practice mode.'
+                  : 'Your sheet is already set up. Fill these in only to use '
+                        'a different one.',
             ),
             const SizedBox(height: 16),
             TextField(

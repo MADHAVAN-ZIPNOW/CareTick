@@ -60,8 +60,19 @@ class Store {
   bool get signedIn => _prefs.getBool('signedIn') ?? false;
   String get name => _prefs.getString('name') ?? '';
   String get email => _prefs.getString('email') ?? '';
-  String get sheetUrl => _prefs.getString('sheetUrl') ?? '';
-  String get accessCode => _prefs.getString('accessCode') ?? '';
+  /// Filled in by publish.ps1 from secrets.json, which is not in the source.
+  static const builtInUrl = String.fromEnvironment('SHEET_URL');
+  static const builtInCode = String.fromEnvironment('ACCESS_CODE');
+
+  /// What was typed on this phone. Empty means the built-in sheet is used.
+  String get typedUrl => _prefs.getString('sheetUrl') ?? '';
+  String get typedCode => _prefs.getString('accessCode') ?? '';
+
+  String get sheetUrl => typedUrl.isEmpty ? builtInUrl : typedUrl;
+
+  /// The built-in code is only ever sent to the built-in sheet.
+  String get accessCode =>
+      typedCode.isEmpty && sheetUrl == builtInUrl ? builtInCode : typedCode;
   bool get connected => sheetUrl.isNotEmpty;
 
   String _hash(String password, String salt) =>
