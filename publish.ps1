@@ -32,3 +32,5 @@ $info = [ordered]@{
 git add -A
 git commit -m "CareTick $Version"
 git push origin HEAD:main
+if ($LASTEXITCODE) { throw 'Upload failed. Run: git push origin HEAD:main' }
+Write-Host "Published CareTick $Version"
