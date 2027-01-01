@@ -70,7 +70,7 @@ class DeviceVoice implements Voice {
       listenOptions: SpeechListenOptions(
         localeId: tamil ? 'ta_IN' : 'en_IN',
         listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 2),
+        pauseFor: const Duration(seconds: 1),
         partialResults: true,
       ),
     );

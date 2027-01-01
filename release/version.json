@@ -1,6 +1,6 @@
 {
-    "version":  "1.5.0",
+    "version":  "1.5.1",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "e131364ee6d66737a368931559da26d80d892af0ee007330c1cc0ec49f437d69",
-    "notes":  "New Chat tab: ask anything, or talk to it in Tamil or English."
+    "sha256":  "f4c0849ba8b9e2488e588c6afe33a59899b00aec500e2042a0c97c3e9c006a70",
+    "notes":  "Live talk answers sooner after you stop speaking."
 }
