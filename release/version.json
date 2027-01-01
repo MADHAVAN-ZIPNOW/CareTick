@@ -1,6 +1,6 @@
 {
-    "version":  "1.0.0",
+    "version":  "1.1.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "9731fe4375b4f54917afedcb5de17d29d01f2f8172813ea5753929cb4d7eaaca",
-    "notes":  "First release"
+    "sha256":  "c8c499e2ba5fc40c4b938b700f37f5de1ab7f3433dccdee899d75ea3f8f50c4a",
+    "notes":  "New profile page with photo and bio, dark mode, and Settings with sign out."
 }
