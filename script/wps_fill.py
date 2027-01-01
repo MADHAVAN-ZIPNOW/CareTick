@@ -1,0 +1,119 @@
+# CareTick: writes the checked marks into this WPS sheet. Click Run.
+import datetime
+
+import requests
+
+URL = "PASTE_YOUR_LINK_ENDING_IN_/exec"
+ACCESS_CODE = "PASTE_YOUR_ACCESS_CODE"
+SHEET = "PS1"
+
+# Two different crosses, so the colour rules can tell red from blue.
+MARKS = {"complete": "✓", "incomplete": "✗", "doctor_sign": "✘", "na": "N/A"}
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def call(action, **data):
+    data.update(action=action, accessCode=ACCESS_CODE)
+    reply = requests.post(URL, json=data, timeout=60).json()
+    if not reply.get("ok"):
+        raise RuntimeError(reply.get("error", "The request failed."))
+    return reply
+
+
+def text(value):
+    if value is None or value != value:  # empty cell
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+def key(name):
+    return " ".join(text(name).lower().split())
+
+
+def day(value):
+    """A date cell as (month, day), whichever way WPS hands it over."""
+    if isinstance(value, datetime.date):
+        return (value.month, value.day) if value == value else None
+    shown = text(value)
+    if shown.isdigit():  # spreadsheet date number
+        d = datetime.date(1899, 12, 30) + datetime.timedelta(days=int(shown))
+        return (d.month, d.day)
+    for pattern in ("%d-%b", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d"):
+        try:
+            # 2000 is a leap year, so 29-Feb can be read too.
+            if pattern == "%d-%b":
+                d = datetime.datetime.strptime(shown + "-2000", "%d-%b-%Y")
+            else:
+                d = datetime.datetime.strptime(shown, pattern)
+            return (d.month, d.day)
+        except ValueError:
+            pass
+    return None
+
+
+def letter(column):  # 0 is A
+    name = ""
+    column += 1
+    while column:
+        column, rest = divmod(column - 1, 26)
+        name = chr(65 + rest) + name
+    return name
+
+
+def read():
+    grid = xl("A1:AZ60", sheet_name=SHEET).values.tolist()
+    grid += [[] for _ in range(60 - len(grid))]
+    return [list(row) + [None] * (52 - len(row)) for row in grid]
+
+
+def fill(entry):
+    grid = read()
+    head = next((r for r in range(58) if key(grid[r][1]) == "name of documents"), None)
+    if head is None:
+        raise RuntimeError('"Name of documents" was not found in column B.')
+    rows = {key(grid[r][1]): r for r in range(head + 2, 60) if key(grid[r][1])}
+    missing = [m["name"] for m in entry["rows"] if key(m["name"]) not in rows]
+    if missing:
+        raise RuntimeError("Not in the sheet: " + ", ".join(missing))
+
+    date = datetime.date.fromisoformat(entry["date"])
+    wanted = (date.month, date.day)
+    # This room and date if it is there already, else the first empty column.
+    column = next((c for c in range(2, 52)
+                   if text(grid[head][c]) == entry["room"]
+                   and day(grid[head + 1][c]) == wanted), None)
+    if column is None:
+        column = next((c for c in range(2, 52)
+                       if not text(grid[head][c]) and not text(grid[head + 1][c])), None)
+    if column is None:
+        raise RuntimeError("There is no empty column left.")
+
+    marks = {rows[key(m["name"])]: MARKS[m["status"]] for m in entry["rows"]}
+    first, last = min(marks), max(marks)
+    values = [[marks.get(r, text(grid[r][column]))] for r in range(first, last + 1)]
+    col = letter(column)
+    room = int(entry["room"]) if entry["room"].isdigit() else entry["room"]
+    write_xl([[room]], f"{col}{head + 1}", sheet_name=SHEET)
+    write_xl([[f"{date.day}-{MONTHS[date.month - 1]}"]], f"{col}{head + 2}", sheet_name=SHEET)
+    write_xl(values, f"{col}{first + 1}", sheet_name=SHEET)
+
+    # Only report success after reading the marks back.
+    after = read()
+    if any(text(after[r][column]) != mark for r, mark in marks.items()):
+        raise RuntimeError(f"Column {col} does not show the marks. Please check it.")
+    return col
+
+
+entries = call("pull")["entries"]
+if not entries:
+    print("Nothing new from CareTick.")
+for entry in entries:
+    try:
+        col = fill(entry)
+        call("done", entries=[{"key": entry["key"], "stamp": entry["stamp"]}])
+        print(f"Room {entry['room']} ({entry['date']}): written in column {col}.")
+    except Exception as error:
+        print(f"Room {entry['room']} ({entry['date']}): NOT written. {error}")
