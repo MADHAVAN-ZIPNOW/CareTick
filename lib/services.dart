@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,12 +12,49 @@ import 'models.dart';
 
 /// Data kept on this phone: the account, the sheet link and the saved entries.
 class Store {
-  Store._(this._prefs);
+  Store._(this._prefs)
+    : darkMode = ValueNotifier(_prefs.getBool('darkMode') ?? false);
 
   final SharedPreferences _prefs;
 
   static Future<Store> open() async =>
       Store._(await SharedPreferences.getInstance());
+
+  /// The whole app listens to this, so the theme changes at once.
+  final ValueNotifier<bool> darkMode;
+
+  Future<void> setDarkMode(bool on) async {
+    darkMode.value = on;
+    await _prefs.setBool('darkMode', on);
+  }
+
+  String get username =>
+      _prefs.getString('username') ??
+      name.toLowerCase().replaceAll(RegExp(r'\s+'), '.');
+  String get jobTitle => _prefs.getString('jobTitle') ?? '';
+  String get workplace => _prefs.getString('workplace') ?? '';
+  String get bio => _prefs.getString('bio') ?? '';
+  String get photoPath => _prefs.getString('photo') ?? '';
+
+  Future<void> setPhoto(String path) => _prefs.setString('photo', path);
+
+  Future<void> saveProfile({
+    required String name,
+    required String username,
+    required String jobTitle,
+    required String workplace,
+    required String bio,
+  }) async {
+    await _prefs.setString('name', name.trim());
+    if (username.trim().isEmpty) {
+      await _prefs.remove('username');
+    } else {
+      await _prefs.setString('username', username.trim());
+    }
+    await _prefs.setString('jobTitle', jobTitle.trim());
+    await _prefs.setString('workplace', workplace.trim());
+    await _prefs.setString('bio', bio.trim());
+  }
 
   bool get hasAccount => _prefs.containsKey('email');
   bool get signedIn => _prefs.getBool('signedIn') ?? false;
@@ -31,7 +69,12 @@ class Store {
 
   Future<void> signUp(String name, String email, String password) async {
     final random = Random.secure();
-    final salt = base64Url.encode(List.generate(16, (_) => random.nextInt(256)));
+    final salt = base64Url.encode(
+      List.generate(16, (_) => random.nextInt(256)),
+    );
+    for (final key in ['username', 'jobTitle', 'workplace', 'bio', 'photo']) {
+      await _prefs.remove(key);
+    }
     await _prefs.setString('name', name.trim());
     await _prefs.setString('email', email.trim().toLowerCase());
     await _prefs.setString('salt', salt);
@@ -40,7 +83,8 @@ class Store {
   }
 
   Future<bool> signIn(String email, String password) async {
-    final ok = email.trim().toLowerCase() == this.email &&
+    final ok =
+        email.trim().toLowerCase() == this.email &&
         _hash(password, _prefs.getString('salt') ?? '') ==
             _prefs.getString('password');
     if (ok) await _prefs.setBool('signedIn', true);
@@ -55,19 +99,20 @@ class Store {
   }
 
   List<SheetEntry> get history => [
-        for (final s in _prefs.getStringList('history') ?? const <String>[])
-          SheetEntry.fromJson(jsonDecode(s) as Map<String, dynamic>),
-      ];
+    for (final s in _prefs.getStringList('history') ?? const <String>[])
+      SheetEntry.fromJson(jsonDecode(s) as Map<String, dynamic>),
+  ];
 
   Future<void> addHistory(SheetEntry entry) => _prefs.setStringList('history', [
-        jsonEncode(entry.toJson()),
-        ...(_prefs.getStringList('history') ?? const <String>[]).take(99),
-      ]);
+    jsonEncode(entry.toJson()),
+    ...(_prefs.getStringList('history') ?? const <String>[]).take(99),
+  ]);
 
   /// The camera saves into a temporary folder, so keep our own copy.
-  Future<String> keepPhoto(String path) async {
+  Future<String> keepPhoto(String path, {String prefix = 'chart'}) async {
     final dir = await getApplicationDocumentsDirectory();
-    final target = '${dir.path}/chart_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final target =
+        '${dir.path}/${prefix}_${DateTime.now().millisecondsSinceEpoch}.jpg';
     return (await File(path).copy(target)).path;
   }
 }
@@ -83,7 +128,8 @@ class SheetException implements Exception {
 /// Talks to the script deployed on the Excel sheet. The Claude key lives in
 /// that script, never inside this app.
 class SheetApi {
-  SheetApi(this.store, {http.Client? client}) : _client = client ?? http.Client();
+  SheetApi(this.store, {http.Client? client})
+    : _client = client ?? http.Client();
 
   final Store store;
   final http.Client _client;
@@ -142,10 +188,10 @@ class SheetApi {
         na.contains(no)
             ? Mark.notApplicable
             : no == 1
-                ? Mark.doctorSign
-                : no >= 34
-                    ? Mark.incomplete
-                    : Mark.complete,
+            ? Mark.doctorSign
+            : no >= 34
+            ? Mark.incomplete
+            : Mark.complete,
     ];
   }
 
@@ -156,7 +202,8 @@ class SheetApi {
         ..headers['Content-Type'] = 'application/json'
         ..body = jsonEncode({...body, 'accessCode': store.accessCode});
       var response = await http.Response.fromStream(
-          await _client.send(request).timeout(const Duration(seconds: 90)));
+        await _client.send(request).timeout(const Duration(seconds: 90)),
+      );
       // Google Apps Script answers a POST with a redirect to the result.
       final location = response.headers['location'];
       if (response.statusCode == 302 && location != null) {
@@ -165,21 +212,26 @@ class SheetApi {
             .timeout(const Duration(seconds: 90));
       }
       if (response.statusCode != 200) {
-        throw SheetException('The sheet answered with an error '
-            '(${response.statusCode}). Check the link in Settings.');
+        throw SheetException(
+          'The sheet answered with an error '
+          '(${response.statusCode}). Check the link in Settings.',
+        );
       }
       final reply = jsonDecode(utf8.decode(response.bodyBytes));
       if (reply is! Map<String, dynamic> || reply['ok'] != true) {
-        throw SheetException(reply is Map && reply['error'] != null
-            ? '${reply['error']}'
-            : 'The sheet did not accept the request.');
+        throw SheetException(
+          reply is Map && reply['error'] != null
+              ? '${reply['error']}'
+              : 'The sheet did not accept the request.',
+        );
       }
       return reply;
     } on SheetException {
       rethrow;
     } catch (_) {
       throw SheetException(
-          'Could not reach the sheet. Check the internet and the link.');
+        'Could not reach the sheet. Check the internet and the link.',
+      );
     }
   }
 }

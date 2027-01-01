@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:caretick/main.dart';
 import 'package:caretick/models.dart';
+import 'package:caretick/screens/profile.dart';
 import 'package:caretick/screens/review.dart';
 import 'package:caretick/services.dart';
 import 'package:caretick/theme.dart';
@@ -36,6 +37,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('profile, dark mode and sign out at $size', (tester) async {
+      usePhone(tester, size);
+      final store = await Store.open();
+      await store.signUp('Priya K', 'priya@example.com', 'secret123');
+      await tester.pumpWidget(CareTickApp(store: store));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.logout), findsNothing);
+
+      await tester.tap(find.byTooltip('Profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('priya.k'), findsOneWidget);
+      await tester.tap(find.text('Edit profile'));
+      await tester.pumpAndSettle();
+      final bio = find.widgetWithText(TextField, 'Bio');
+      await tester.ensureVisible(bio);
+      await tester.enterText(bio, 'Inpatient desk');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Inpatient desk'), findsOneWidget);
+      expect(find.byType(Avatar), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(
+        Theme.of(tester.element(find.byType(Switch))).brightness,
+        Brightness.dark,
+      );
+      expect((await Store.open()).darkMode.value, isTrue);
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('wrong password is refused', () async {
     final store = await Store.open();
     await store.signUp('Priya', 'priya@example.com', 'secret123');
@@ -48,21 +89,25 @@ void main() {
     testWidgets('all 37 rows can be checked at $size', (tester) async {
       usePhone(tester, size);
       final store = await Store.open();
-      await tester.pumpWidget(MaterialApp(
-        theme: appTheme(),
-        home: ReviewScreen(
-          store: store,
-          entry: SheetEntry(
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(),
+          home: ReviewScreen(
+            store: store,
+            entry: SheetEntry(
               room: '201',
               date: DateTime(2026, 12, 23),
               marks: SheetApi.exampleMarks(),
-              sample: true),
+              sample: true,
+            ),
+          ),
         ),
-      ));
+      );
       final seen = <String>{};
       while (true) {
-        seen.addAll(documentNames
-            .where((n) => find.text(n).evaluate().isNotEmpty));
+        seen.addAll(
+          documentNames.where((n) => find.text(n).evaluate().isNotEmpty),
+        );
         if (find.text('Next').evaluate().isEmpty) break;
         await tester.tap(find.text('Next'));
         await tester.pumpAndSettle();
@@ -88,12 +133,18 @@ void main() {
   });
 
   test('only a newer version is offered', () async {
-    expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: $appVersion+'));
+    expect(
+      File('pubspec.yaml').readAsStringSync(),
+      contains('version: $appVersion+'),
+    );
     expect(isNewer('1.0.10', '1.0.9'), isTrue);
     expect(isNewer('1.0.0', '1.0.0'), isFalse);
-    MockClient feed(String v) => MockClient((_) async => http.Response(
-        '{"version":"$v","url":"https://x.example/a.apk"}', 200));
+    MockClient feed(String v) => MockClient(
+      (_) async => http.Response(
+        '{"version":"$v","url":"https://x.example/a.apk"}',
+        200,
+      ),
+    );
     expect(await checkForUpdate(client: feed(appVersion)), isNull);
     expect((await checkForUpdate(client: feed('9.0.0')))?.version, '9.0.0');
   });
@@ -104,14 +155,20 @@ void main() {
     final client = MockClient((request) async {
       if (request.method == 'POST') {
         expect(jsonDecode(request.body)['accessCode'], 'code1');
-        return http.Response('', 302,
-            headers: {'location': 'https://result.example/r'});
+        return http.Response(
+          '',
+          302,
+          headers: {'location': 'https://result.example/r'},
+        );
       }
       return http.Response('{"ok":true}', 200);
     });
-    await SheetApi(store, client: client).save(SheetEntry(
+    await SheetApi(store, client: client).save(
+      SheetEntry(
         room: '201',
         date: DateTime(2026, 12, 23),
-        marks: SheetApi.exampleMarks()));
+        marks: SheetApi.exampleMarks(),
+      ),
+    );
   });
 }

@@ -47,14 +47,25 @@ const documentNames = <String>[
 enum Mark {
   complete('complete', 'Complete', Icons.check_rounded, AppColors.green),
   incomplete('incomplete', 'Incomplete', Icons.close_rounded, AppColors.red),
-  doctorSign('doctor_sign', "Doctor's sign", Icons.close_rounded, AppColors.blue),
+  doctorSign(
+    'doctor_sign',
+    "Doctor's sign",
+    Icons.close_rounded,
+    AppColors.blue,
+  ),
   notApplicable('na', 'N/A', null, AppColors.grey),
-  unclear('unclear', 'Please check', Icons.question_mark_rounded, AppColors.amber);
+  unclear(
+    'unclear',
+    'Please check',
+    Icons.question_mark_rounded,
+    AppColors.amber,
+  );
 
   const Mark(this.code, this.label, this.icon, this.color);
 
   final String code;
   final String label;
+
   /// Null means the cell shows the text N/A.
   final IconData? icon;
   final Color color;
@@ -85,22 +96,22 @@ class SheetEntry {
   int count(Mark mark) => marks.where((m) => m == mark).length;
 
   Map<String, dynamic> toJson() => {
-        'room': room,
-        'date': date.toIso8601String(),
-        'marks': [for (final m in marks) m.code],
-        'photoPath': photoPath,
-        'sample': sample,
-        'savedAt': savedAt.toIso8601String(),
-      };
+    'room': room,
+    'date': date.toIso8601String(),
+    'marks': [for (final m in marks) m.code],
+    'photoPath': photoPath,
+    'sample': sample,
+    'savedAt': savedAt.toIso8601String(),
+  };
 
   factory SheetEntry.fromJson(Map<String, dynamic> json) => SheetEntry(
-        room: json['room'] as String,
-        date: DateTime.parse(json['date'] as String),
-        marks: [for (final c in json['marks'] as List) Mark.fromCode(c)],
-        photoPath: json['photoPath'] as String?,
-        sample: json['sample'] == true,
-        savedAt: DateTime.parse(json['savedAt'] as String),
-      );
+    room: json['room'] as String,
+    date: DateTime.parse(json['date'] as String),
+    marks: [for (final c in json['marks'] as List) Mark.fromCode(c)],
+    photoPath: json['photoPath'] as String?,
+    sample: json['sample'] == true,
+    savedAt: DateTime.parse(json['savedAt'] as String),
+  );
 }
 
 const _months = [

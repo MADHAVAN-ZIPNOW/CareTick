@@ -1,11 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
+import 'photo.dart';
 
 /// The nurse checks every mark here before anything is written to the sheet.
 class ReviewScreen extends StatefulWidget {
@@ -51,7 +49,6 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Future<void> _pickMark(int index) async {
     final mark = await showModalBottomSheet<Mark>(
       context: context,
-      backgroundColor: Colors.white,
       isScrollControlled: true,
       builder: (context) => SafeArea(
         child: Column(
@@ -113,27 +110,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
   void _showPhoto() {
     final path = entry.photoPath;
     if (path == null) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => Scaffold(
-          appBar: AppBar(
-            title: const Text('Chart photo'),
-            actions: [
-              IconButton(
-                tooltip: 'Share photo',
-                icon: const Icon(Icons.share_outlined),
-                onPressed: () =>
-                    SharePlus.instance.share(ShareParams(files: [XFile(path)])),
-              ),
-            ],
-          ),
-          body: InteractiveViewer(
-            maxScale: 6,
-            child: Center(child: Image.file(File(path))),
-          ),
-        ),
-      ),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => PhotoScreen(path: path)));
   }
 
   @override
@@ -232,8 +210,10 @@ class _ReviewScreenState extends State<ReviewScreen> {
       child: Container(
         height: _rowHeight,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppColors.line)),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: Theme.of(context).dividerColor),
+          ),
         ),
         child: Row(
           children: [

@@ -16,12 +16,17 @@ class CareTickApp extends StatelessWidget {
   final Store store;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'CareTick',
-        debugShowCheckedModeBanner: false,
-        theme: appTheme(),
-        home: store.signedIn
-            ? HomeScreen(store: store)
-            : AuthScreen(store: store),
-      );
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: store.darkMode,
+    builder: (context, dark, _) => MaterialApp(
+      title: 'CareTick',
+      debugShowCheckedModeBanner: false,
+      theme: appTheme(),
+      darkTheme: appTheme(Brightness.dark),
+      themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+      home: store.signedIn
+          ? HomeScreen(store: store)
+          : AuthScreen(store: store),
+    ),
+  );
 }

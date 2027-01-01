@@ -37,11 +37,13 @@ class _AuthScreenState extends State<AuthScreen> {
       await widget.store.signUp(_name.text, _email.text, _password.text);
     } else if (!await widget.store.signIn(_email.text, _password.text)) {
       messenger.showSnackBar(
-          const SnackBar(content: Text('Email or password is not correct.')));
+        const SnackBar(content: Text('Email or password is not correct.')),
+      );
       return;
     }
     navigator.pushReplacement(
-        MaterialPageRoute(builder: (_) => HomeScreen(store: widget.store)));
+      MaterialPageRoute(builder: (_) => HomeScreen(store: widget.store)),
+    );
   }
 
   @override
@@ -59,25 +61,33 @@ class _AuthScreenState extends State<AuthScreen> {
                 children: [
                   const Center(child: Logo()),
                   const SizedBox(height: 14),
-                  const Text('CareTick',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 28, fontWeight: FontWeight.w800)),
-                  const Text('Case sheet checks, done in one photo',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.muted)),
+                  const Text(
+                    'CareTick',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+                  ),
+                  const Text(
+                    'Case sheet checks, done in one photo',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.muted),
+                  ),
                   const SizedBox(height: 30),
-                  Text(_signUp ? 'Create your account' : 'Welcome back',
-                      style: const TextStyle(
-                          fontSize: 20, fontWeight: FontWeight.w700)),
+                  Text(
+                    _signUp ? 'Create your account' : 'Welcome back',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   if (_signUp) ...[
                     TextFormField(
                       controller: _name,
                       textCapitalization: TextCapitalization.words,
                       decoration: const InputDecoration(
-                          labelText: 'Your name',
-                          prefixIcon: Icon(Icons.person_outline)),
+                        labelText: 'Your name',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
                       validator: (v) =>
                           v!.trim().isEmpty ? 'Enter your name' : null,
                     ),
@@ -87,8 +97,9 @@ class _AuthScreenState extends State<AuthScreen> {
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
-                        labelText: 'Email',
-                        prefixIcon: Icon(Icons.mail_outline)),
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.mail_outline),
+                    ),
                     validator: (v) =>
                         v!.contains('@') ? null : 'Enter a valid email',
                   ),
@@ -101,9 +112,11 @@ class _AuthScreenState extends State<AuthScreen> {
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
                         tooltip: _hidden ? 'Show password' : 'Hide password',
-                        icon: Icon(_hidden
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined),
+                        icon: Icon(
+                          _hidden
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
                         onPressed: () => setState(() => _hidden = !_hidden),
                       ),
                     ),
@@ -114,15 +127,18 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                   const SizedBox(height: 20),
                   FilledButton(
-                      onPressed: _submit,
-                      child: Text(_signUp ? 'Sign up' : 'Sign in')),
+                    onPressed: _submit,
+                    child: Text(_signUp ? 'Sign up' : 'Sign in'),
+                  ),
                   const SizedBox(height: 8),
                   if (widget.store.hasAccount)
                     TextButton(
                       onPressed: () => setState(() => _signUp = !_signUp),
-                      child: Text(_signUp
-                          ? 'I already have an account'
-                          : 'Create a new account'),
+                      child: Text(
+                        _signUp
+                            ? 'I already have an account'
+                            : 'Create a new account',
+                      ),
                     ),
                 ],
               ),

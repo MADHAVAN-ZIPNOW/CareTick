@@ -14,46 +14,68 @@ class AppColors {
   static const amber = Color(0xFFC98200);
 }
 
-ThemeData appTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: AppColors.teal).copyWith(
-    primary: AppColors.teal,
-    surface: Colors.white,
-    onSurface: AppColors.ink,
-  );
+ThemeData appTheme([Brightness brightness = Brightness.light]) {
+  final dark = brightness == Brightness.dark;
+  final surface = dark ? const Color(0xFF101A24) : Colors.white;
+  final text = dark ? const Color(0xFFE8EEF4) : AppColors.ink;
+  final line = dark ? const Color(0xFF2C3B4A) : AppColors.line;
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.teal,
+        brightness: brightness,
+      ).copyWith(
+        primary: dark ? const Color(0xFF4FD1D9) : AppColors.teal,
+        onPrimary: dark ? const Color(0xFF00363B) : Colors.white,
+        primaryContainer: dark ? const Color(0xFF143A40) : AppColors.tealSoft,
+        onPrimaryContainer: dark ? const Color(0xFFB8EEF2) : AppColors.tealDark,
+        surface: surface,
+        onSurface: text,
+        outlineVariant: line,
+      );
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
   OutlineInputBorder border(Color color) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: color),
-      );
+    borderRadius: BorderRadius.circular(14),
+    borderSide: BorderSide(color: color),
+  );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: Colors.white,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: Colors.white,
-      foregroundColor: AppColors.ink,
+    scaffoldBackgroundColor: surface,
+    appBarTheme: AppBarTheme(
+      backgroundColor: surface,
+      foregroundColor: text,
       surfaceTintColor: Colors.transparent,
       centerTitle: false,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface),
+    dialogTheme: DialogThemeData(backgroundColor: surface),
+    dividerTheme: DividerThemeData(color: line),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: surface,
+      indicatorColor: scheme.primaryContainer,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
         shape: shape,
         textStyle: const TextStyle(
-            fontFamily: 'Roboto', fontSize: 16, fontWeight: FontWeight.w600),
+          fontFamily: 'Roboto',
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(52),
         shape: shape,
-        side: const BorderSide(color: AppColors.line),
+        side: BorderSide(color: line),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: border(AppColors.line),
-      enabledBorder: border(AppColors.line),
-      focusedBorder: border(AppColors.teal),
+      border: border(line),
+      enabledBorder: border(line),
+      focusedBorder: border(scheme.primary),
     ),
   );
 }
@@ -99,8 +121,11 @@ class _LogoPainter extends CustomPainter {
     canvas.drawCircle(
       const Offset(52, 58),
       15,
-      _gradient(const Rect.fromLTWH(37, 43, 30, 30), const Color(0xFF5EEAD4),
-          const Color(0xFF38BDF8)),
+      _gradient(
+        const Rect.fromLTWH(37, 43, 30, 30),
+        const Color(0xFF5EEAD4),
+        const Color(0xFF38BDF8),
+      ),
     );
     canvas.drawCircle(const Offset(47, 53), 4.5, white);
 

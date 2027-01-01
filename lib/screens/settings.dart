@@ -1,18 +1,78 @@
 import 'package:flutter/material.dart';
 
 import '../services.dart';
-import '../theme.dart';
+import '../update.dart';
+import 'auth.dart';
 
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.store});
 
   final Store store;
 
+  Future<void> _signOut(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    await store.signOut();
+    navigator.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => AuthScreen(store: store)),
+      (_) => false,
+    );
+  }
+
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Settings')),
+    body: SafeArea(
+      child: Column(
+        children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: store.darkMode,
+            builder: (context, dark, _) => SwitchListTile(
+              secondary: const Icon(Icons.dark_mode_outlined),
+              title: const Text('Dark mode'),
+              value: dark,
+              onChanged: store.setDarkMode,
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.table_chart_outlined),
+            title: const Text('Connect sheet'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ConnectSheetScreen(store: store),
+              ),
+            ),
+          ),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('Version'),
+            trailing: Text(appVersion),
+          ),
+          const Spacer(),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: OutlinedButton.icon(
+              onPressed: () => _signOut(context),
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign out'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class ConnectSheetScreen extends StatefulWidget {
+  const ConnectSheetScreen({super.key, required this.store});
+
+  final Store store;
+
+  @override
+  State<ConnectSheetScreen> createState() => _ConnectSheetScreenState();
+}
+
+class _ConnectSheetScreenState extends State<ConnectSheetScreen> {
   late final _url = TextEditingController(text: widget.store.sheetUrl);
   late final _code = TextEditingController(text: widget.store.accessCode);
 
@@ -28,8 +88,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     if (url.isNotEmpty && Uri.tryParse(url)?.scheme != 'https') {
-      messenger.showSnackBar(const SnackBar(
-          content: Text('The link must start with https://')));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('The link must start with https://')),
+      );
       return;
     }
     await widget.store.connect(url, _code.text);
@@ -38,35 +99,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Connect sheet')),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                    'Paste the link you get after deploying the sheet script. '
-                    'Leave it empty to use practice mode.',
-                    style: TextStyle(color: AppColors.muted)),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _url,
-                  keyboardType: TextInputType.url,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'Sheet link'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _code,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Access code'),
-                ),
-                const Spacer(),
-                FilledButton(onPressed: _save, child: const Text('Save')),
-              ],
+    appBar: AppBar(title: const Text('Connect sheet')),
+    body: SafeArea(
+      // Scrolls only when the keyboard covers the form.
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Paste the link you get after deploying the sheet script. '
+              'Leave it empty to use practice mode.',
             ),
-          ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _url,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: const InputDecoration(labelText: 'Sheet link'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _code,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Access code'),
+            ),
+            const SizedBox(height: 20),
+            FilledButton(onPressed: _save, child: const Text('Save')),
+          ],
         ),
-      );
+      ),
+    ),
+  );
 }
