@@ -58,7 +58,7 @@ ThemeData appTheme() {
   );
 }
 
-/// The CareTick logo: a heart with a tick, inside camera scan corners.
+/// The CareTick logo: a smart camera lens with a spark.
 /// Keep it the same as logo.svg and the Android icon.
 class Logo extends StatelessWidget {
   const Logo({super.key, this.size = 72});
@@ -71,12 +71,12 @@ class Logo extends StatelessWidget {
 }
 
 class _LogoPainter extends CustomPainter {
-  static Paint _stroke(Color color, double width) => Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = width
-    ..strokeCap = StrokeCap.round
-    ..strokeJoin = StrokeJoin.round;
+  static Paint _gradient(Rect rect, Color from, Color to) => Paint()
+    ..shader = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [from, to],
+    ).createShader(rect);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -84,51 +84,34 @@ class _LogoPainter extends CustomPainter {
     const tile = Rect.fromLTWH(0, 0, 108, 108);
     canvas.drawRRect(
       RRect.fromRectAndRadius(tile, const Radius.circular(26)),
+      _gradient(tile, const Color(0xFF2B2F77), const Color(0xFF5B4BC4)),
+    );
+
+    final white = Paint()..color = Colors.white;
+    canvas.drawCircle(
+      const Offset(52, 58),
+      30,
       Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF14B8A6), Color(0xFF0B4F7A)],
-        ).createShader(tile),
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7,
     );
+    canvas.drawCircle(
+      const Offset(52, 58),
+      15,
+      _gradient(const Rect.fromLTWH(37, 43, 30, 30), const Color(0xFF5EEAD4),
+          const Color(0xFF38BDF8)),
+    );
+    canvas.drawCircle(const Offset(47, 53), 4.5, white);
 
-    final frame = Path()
-      ..moveTo(22, 36)
-      ..lineTo(22, 31)
-      ..quadraticBezierTo(22, 22, 31, 22)
-      ..lineTo(36, 22)
-      ..moveTo(72, 22)
-      ..lineTo(77, 22)
-      ..quadraticBezierTo(86, 22, 86, 31)
-      ..lineTo(86, 36)
-      ..moveTo(86, 72)
-      ..lineTo(86, 77)
-      ..quadraticBezierTo(86, 86, 77, 86)
-      ..lineTo(72, 86)
-      ..moveTo(36, 86)
-      ..lineTo(31, 86)
-      ..quadraticBezierTo(22, 86, 22, 77)
-      ..lineTo(22, 72);
-    canvas.drawPath(frame, _stroke(const Color(0xCCFFFFFF), 5));
-
-    final heart = Path()
-      ..moveTo(54, 76)
-      ..cubicTo(40, 67, 32, 59, 32, 49)
-      ..cubicTo(32, 42, 37, 37, 43.5, 37)
-      ..cubicTo(48, 37, 52, 39.5, 54, 43.5)
-      ..cubicTo(56, 39.5, 60, 37, 64.5, 37)
-      ..cubicTo(71, 37, 76, 42, 76, 49)
-      ..cubicTo(76, 59, 68, 67, 54, 76)
+    final spark = Path()
+      ..moveTo(82, 12)
+      ..quadraticBezierTo(84, 24, 96, 26)
+      ..quadraticBezierTo(84, 28, 82, 40)
+      ..quadraticBezierTo(80, 28, 68, 26)
+      ..quadraticBezierTo(80, 24, 82, 12)
       ..close();
-    canvas.drawPath(heart, Paint()..color = Colors.white);
-
-    canvas.drawPath(
-      Path()
-        ..moveTo(44, 53)
-        ..lineTo(51, 60)
-        ..lineTo(65, 47),
-      _stroke(AppColors.teal, 5.5),
-    );
+    canvas.drawPath(spark, Paint()..color = const Color(0xFFFFD166));
   }
 
   @override
