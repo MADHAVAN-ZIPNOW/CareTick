@@ -8,6 +8,7 @@ import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
 import '../update.dart';
+import 'chat.dart';
 import 'pager.dart';
 import 'profile.dart';
 import 'review.dart';
@@ -107,16 +108,18 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        // Fades between Scan, History and the reading spinner.
+        // Fades between Scan, History, Chat and the reading spinner.
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           child: KeyedSubtree(
-            key: ValueKey(_busy ? 2 : _page),
+            key: ValueKey(_busy ? -1 : _page),
             child: _busy
                 ? const _Reading()
                 : _page == 0
                 ? _scanPage()
-                : _HistoryPage(entries: store.history),
+                : _page == 1
+                ? _HistoryPage(entries: store.history)
+                : ChatPage(store: store),
           ),
         ),
       ),
@@ -129,6 +132,10 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Scan',
           ),
           NavigationDestination(icon: Icon(Icons.history), label: 'History'),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline),
+            label: 'Chat',
+          ),
         ],
       ),
     );

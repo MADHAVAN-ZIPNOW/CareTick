@@ -9,6 +9,7 @@ class Pager extends StatefulWidget {
     required this.perPage,
     required this.pageBuilder,
     this.controller,
+    this.initialPage = 0,
     this.lastButton,
   });
 
@@ -22,6 +23,9 @@ class Pager extends StatefulWidget {
   final Widget Function(BuildContext context, int start, int end) pageBuilder;
   final PageController? controller;
 
+  /// Must match the controller's initial page.
+  final int initialPage;
+
   /// Takes the place of Next on the last page.
   final Widget? lastButton;
 
@@ -31,7 +35,7 @@ class Pager extends StatefulWidget {
 
 class _PagerState extends State<Pager> {
   late final _controller = widget.controller ?? PageController();
-  int _page = 0;
+  late int _page = widget.initialPage;
 
   @override
   void dispose() {

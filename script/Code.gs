@@ -18,6 +18,7 @@
       var code = property_('ACCESS_CODE');
       if (body.accessCode !== code) throw new Error('Wrong access code.');
       if (body.action === 'scan') return reply_(scan_(body));
+      if (body.action === 'chat') return reply_(chat_(body));
       if (body.action === 'write') return reply_(write_(body));
       if (body.action === 'pull') return reply_(pull_());
       if (body.action === 'done') return reply_(done_(body));
@@ -38,8 +39,8 @@
     Logger.log('Team Pulse accepts the key.');
   }
 
-  function callTeamPulse_(payload) {
-    return UrlFetchApp.fetch(TEAMPULSE_URL + '/api/pool/scan', {
+  function callTeamPulse_(payload, path) {
+    return UrlFetchApp.fetch(TEAMPULSE_URL + '/api/pool/' + (path || 'scan'), {
       method: 'post',
       contentType: 'application/json',
       muteHttpExceptions: true,
@@ -79,6 +80,26 @@
     if (status !== 200 || !result.ok) {
       var detail = typeof result.detail === 'string' ? ': ' + result.detail : '';
       throw new Error('The photo could not be read (' + status + ')' + detail);
+    }
+    return result;
+  }
+
+  /** Answers a question from the app's saved entries and from the web. */
+  function chat_(body) {
+    var response = callTeamPulse_(
+      { question: body.question, name: body.name || '', activity: body.activity || '', history: body.history || [] },
+      'chat'
+    );
+    var status = response.getResponseCode();
+    var result;
+    try {
+      result = JSON.parse(response.getContentText());
+    } catch (err) {
+      throw new Error('Team Pulse is not ready (' + status + '). Please try again in a minute.');
+    }
+    if (status !== 200 || !result.ok) {
+      var detail = typeof result.detail === 'string' ? ': ' + result.detail : '';
+      throw new Error('No answer (' + status + ')' + detail);
     }
     return result;
   }

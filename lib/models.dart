@@ -114,6 +114,42 @@ class SheetEntry {
   );
 }
 
+/// One question in the chat and its answer.
+class ChatTurn {
+  const ChatTurn(this.question, this.answer);
+
+  final String question;
+  final String answer;
+
+  Map<String, dynamic> toJson() => {'question': question, 'answer': answer};
+
+  factory ChatTurn.fromJson(Map<String, dynamic> json) =>
+      ChatTurn(json['question'] as String, json['answer'] as String);
+}
+
+/// The saved entries as text, newest first, for the chat to answer from.
+/// Practice entries are left out.
+String activityText(List<SheetEntry> entries) {
+  final lines = <String>[];
+  var length = 0;
+  for (final e in entries.where((e) => !e.sample)) {
+    String named(Mark mark) => [
+      for (var i = 0; i < e.marks.length; i++)
+        if (e.marks[i] == mark) documentNames[i],
+    ].join(', ');
+    final line =
+        'Room ${e.room}, chart date ${e.date.toIso8601String().substring(0, 10)}, '
+        'saved ${e.savedAt.toIso8601String().substring(0, 16).replaceFirst('T', ' ')}: '
+        '${e.count(Mark.complete)} complete, ${e.count(Mark.notApplicable)} N/A, '
+        'incomplete [${named(Mark.incomplete)}], '
+        "waiting for doctor's sign [${named(Mark.doctorSign)}]";
+    length += line.length + 1;
+    if (length > 19000) break;
+    lines.add(line);
+  }
+  return lines.join('\n');
+}
+
 const _months = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',

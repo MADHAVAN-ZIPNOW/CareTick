@@ -8,6 +8,8 @@ import 'package:caretick/models.dart';
 import 'package:caretick/screens/crop.dart';
 import 'package:caretick/screens/profile.dart';
 import 'package:caretick/screens/review.dart';
+import 'package:caretick/screens/talk.dart';
+import 'package:caretick/voice.dart';
 import 'package:caretick/services.dart';
 import 'package:caretick/theme.dart';
 import 'package:caretick/update.dart';
@@ -16,6 +18,35 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// Hears one question, then silence.
+class FakeVoice implements Voice {
+  final spoken = <String>[];
+  var _asked = false;
+
+  @override
+  String? get problem => null;
+
+  @override
+  Future<String> listen({
+    required bool tamil,
+    required void Function(String words) onWords,
+  }) async {
+    if (_asked) return '';
+    _asked = true;
+    onWords('how many today');
+    return 'how many today';
+  }
+
+  @override
+  Future<void> finish() async {}
+
+  @override
+  Future<void> speak(String text) async => spoken.add(text);
+
+  @override
+  Future<void> stop() async {}
+}
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -210,6 +241,79 @@ void main() {
     );
     expect(await checkForUpdate(client: feed(appVersion)), isNull);
     expect((await checkForUpdate(client: feed('9.0.0')))?.version, '9.0.0');
+  });
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('chat answers from saved entries at $size', (tester) async {
+      usePhone(tester, size);
+      final store = await Store.open();
+      await store.signUp('Priya', 'priya@example.com', 'secret123');
+      await store.addChat(const ChatTurn('hello', 'Hi Priya'));
+      await tester.pumpWidget(CareTickApp(store: store));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chat'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hi Priya'), findsOneWidget);
+      expect(find.byTooltip('Send'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('live talk hears, answers aloud and saves at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      final store = await Store.open();
+      await store.signUp('Priya K', 'priya@example.com', 'secret123');
+      await store.connect('https://script.example/exec', 'code1');
+      final voice = FakeVoice();
+      final api = SheetApi(
+        store,
+        client: MockClient((request) async {
+          expect(jsonDecode(request.body)['name'], 'Priya');
+          return http.Response('{"ok":true,"answer":"Two, Priya."}', 200);
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: TalkScreen(store: store, voice: voice, api: api)),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Hi Priya'), findsOneWidget);
+      expect(voice.spoken, ['Two, Priya.']);
+      expect(store.chat.single.answer, 'Two, Priya.');
+      expect(find.text('Tap to talk'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  test('the chat sends the saved entries, without practice ones', () async {
+    final store = await Store.open();
+    await store.connect('https://script.example/exec', 'code1');
+    for (final (room, sample) in [('208', false), ('999', true)]) {
+      await store.addHistory(
+        SheetEntry(
+          room: room,
+          date: DateTime(2026, 12, 23),
+          marks: SheetApi.exampleMarks(),
+          sample: sample,
+        ),
+      );
+    }
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body['action'], 'chat');
+      expect(body.containsKey('name'), isTrue);
+      expect(body['activity'], contains('Room 208'));
+      expect(body['activity'], isNot(contains('999')));
+      return http.Response('{"ok":true,"answer":"One sheet."}', 200);
+    });
+    expect(
+      await SheetApi(store, client: client).ask('How many?', const []),
+      'One sheet.',
+    );
   });
 
   test('follows the redirect Apps Script sends after a POST', () async {

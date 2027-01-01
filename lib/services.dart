@@ -119,6 +119,29 @@ class Store {
     ...(_prefs.getStringList('history') ?? const <String>[]).take(99),
   ]);
 
+  String get firstName => name.trim().split(RegExp(r'\s+')).first;
+
+  /// The language it listens for. Replies follow the language of the question.
+  bool get tamil => _prefs.getBool('tamil') ?? false;
+  Future<void> setTamil(bool on) => _prefs.setBool('tamil', on);
+
+  List<ChatTurn> get chat => [
+    for (final s in _prefs.getStringList('chat') ?? const <String>[])
+      ChatTurn.fromJson(jsonDecode(s) as Map<String, dynamic>),
+  ];
+
+  /// Oldest first; only the last 30 are kept.
+  Future<void> addChat(ChatTurn turn) {
+    final all = [
+      ...(_prefs.getStringList('chat') ?? const <String>[]),
+      jsonEncode(turn.toJson()),
+    ];
+    return _prefs.setStringList(
+      'chat',
+      all.sublist(all.length > 30 ? all.length - 30 : 0),
+    );
+  }
+
   /// The camera saves into a temporary folder, so keep our own copy.
   Future<String> keepPhoto(String path) async {
     final dir = await getApplicationDocumentsDirectory();
@@ -185,6 +208,26 @@ class SheetApi {
           {'name': documentNames[i], 'status': entry.marks[i].code},
       ],
     });
+  }
+
+  /// Asks the chat, sending the saved entries and the last few turns.
+  Future<String> ask(String question, List<ChatTurn> earlier) async {
+    if (!store.connected) {
+      throw SheetException('Connect your sheet to use the chat.');
+    }
+    final reply = await _post({
+      'action': 'chat',
+      'question': question,
+      'name': store.firstName,
+      'activity': activityText(store.history),
+      'history': [
+        for (final t in earlier.skip(earlier.length > 4 ? earlier.length - 4 : 0))
+          t.toJson(),
+      ],
+    });
+    final answer = '${reply['answer'] ?? ''}'.trim();
+    if (answer.isEmpty) throw SheetException('No answer came. Please ask again.');
+    return answer;
   }
 
   static SheetEntry parseScan(Map<String, dynamic> reply, String photoPath) {
