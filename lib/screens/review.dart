@@ -28,6 +28,48 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   SheetEntry get entry => widget.entry;
 
+  late final _history = widget.store.history;
+
+  /// Marks the nurse set by hand.
+  final _manual = <String, Mark>{};
+  DateTime? _picked;
+  bool _asNew = false;
+
+  /// The file saved earlier for this patient, if there is one.
+  SheetEntry? get _previous => _asNew
+      ? null
+      : previousOf(
+          _history,
+          entry,
+          room: _room.text.trim(),
+          patient: _patient.text.trim(),
+          date: _picked ?? entry.date,
+        );
+
+  /// What will be saved: the earlier file with this upload laid over it.
+  SheetEntry get _view {
+    final previous = _previous;
+    final admission = entry.pagesOf(documentNames.first).isNotEmpty;
+    return combine(
+      previous,
+      entry,
+      manual: _manual,
+      room: _room.text.trim(),
+      patient: _patient.text.trim(),
+      date:
+          _picked ??
+          (previous != null && !admission ? previous.date : entry.date),
+    );
+  }
+
+  /// The old mark of a row that this upload changes, else null.
+  Mark? _was(SheetEntry? previous, SheetEntry view, int i) {
+    final j = previous?.names.indexOf(view.names[i]) ?? -1;
+    if (j < 0) return null;
+    final old = previous!.markAt(j);
+    return old == view.markAt(i) ? null : old;
+  }
+
   @override
   void dispose() {
     _room.dispose();
@@ -43,17 +85,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: entry.date,
+      initialDate: _view.date,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now().add(const Duration(days: 1)),
+      lastDate: DateTime(2100),
     );
-    if (picked != null) setState(() => entry.date = picked);
+    if (picked != null) setState(() => _picked = picked);
   }
 
   Future<void> _pickMark(int index) async {
-    final name = entry.names[index];
-    final pages = entry.pagesOf(name);
-    final reason = entry.pages.isEmpty ? '' : reasonFor(pages);
+    final view = _view;
+    final name = view.names[index];
+    final pages = view.pagesOf(name);
+    final reason = view.pages.isEmpty ? '' : reasonFor(pages);
     final mark = await showModalBottomSheet<Mark>(
       context: context,
       isScrollControlled: true,
@@ -99,33 +142,40 @@ class _ReviewScreenState extends State<ReviewScreen> {
         ),
       ),
     );
-    if (mark != null) setState(() => entry.setMark(index, mark));
+    if (mark != null) setState(() => _manual[name] = mark);
   }
 
   Future<void> _save() async {
-    entry.room = _room.text.trim();
-    entry.patient = _patient.text.trim();
-    if (entry.room.isEmpty) return _tell('Enter the room number.');
+    final previous = _previous;
+    final view = _view;
+    if (view.room.isEmpty) return _tell('Enter the room number.');
     final unclear = [
-      for (var i = 0; i < entry.names.length; i++) entry.markAt(i),
+      for (var i = 0; i < view.names.length; i++) view.markAt(i),
     ].indexOf(Mark.unclear);
     if (unclear >= 0) {
       _pages.jumpToPage(unclear ~/ _perPage);
-      return _tell('Please check "${entry.names[unclear]}" first.');
+      return _tell('Please check "${view.names[unclear]}" first.');
     }
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
     try {
-      if (!entry.sample) await SheetApi(widget.store).save(entry);
-      await widget.store.addNewForms(entry.extra.keys);
-      await widget.store.addHistory(entry);
+      if (!view.sample) {
+        await SheetApi(widget.store).save(
+          view,
+          changed: entry.pages.isEmpty
+              ? null
+              : {for (final p in entry.pages) p.form, ..._manual.keys},
+        );
+      }
+      await widget.store.addNewForms(view.extra.keys);
+      await widget.store.addHistory(view, replacing: previous);
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            entry.sample
+            view.sample
                 ? 'Practice entry kept on this phone. Nothing was sent to a sheet.'
-                : 'Saved to the sheet: room ${entry.room}.',
+                : 'Saved to the sheet: room ${view.room}.',
           ),
         ),
       );
@@ -138,6 +188,12 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final previous = _previous;
+    final view = _view;
+    final changes = [
+      for (var i = 0; i < view.names.length; i++)
+        if (_was(previous, view, i) != null) i,
+    ];
     return Scaffold(
       resizeToAvoidBottomInset: false,
       appBar: AppBar(title: const Text('Check the marks')),
@@ -165,6 +221,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: TextField(
                 controller: _patient,
+                onChanged: (_) => setState(() {}),
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
                   labelText: 'Patient name',
@@ -179,6 +236,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   Expanded(
                     child: TextField(
                       controller: _room,
+                      onChanged: (_) => setState(() {}),
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
                         labelText: 'Room no.',
@@ -195,24 +253,49 @@ class _ReviewScreenState extends State<ReviewScreen> {
                           labelText: 'Date',
                           isDense: true,
                         ),
-                        child: Text(shortDate(entry.date)),
+                        child: Text(shortDate(view.date)),
                       ),
                     ),
                   ),
                 ],
               ),
             ),
+            if (previous != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Saved before on ${shortDate(previous.savedAt)}. '
+                        '${changes.length} changed.',
+                        style: const TextStyle(
+                          color: AppColors.amber,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _asNew = true),
+                      child: const Text('Not the same'),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
                   _perPage = ((box.maxHeight - Pager.barHeight) ~/ _rowHeight)
-                      .clamp(1, entry.names.length);
+                      .clamp(1, view.names.length);
                   return Pager(
                     controller: _pages,
-                    itemCount: entry.names.length,
+                    itemCount: view.names.length,
                     perPage: _perPage,
                     pageBuilder: (context, start, end) => Column(
-                      children: [for (var i = start; i < end; i++) _row(i)],
+                      children: [
+                        for (var i = start; i < end; i++)
+                          _row(view, i, _was(previous, view, i)),
+                      ],
                     ),
                     lastButton: FilledButton(
                       onPressed: _saving ? null : _save,
@@ -228,7 +311,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 
-  Widget _row(int i) {
+  Widget _row(SheetEntry view, int i, Mark? was) {
     return InkWell(
       onTap: () => _pickMark(i),
       child: Container(
@@ -249,14 +332,29 @@ class _ReviewScreenState extends State<ReviewScreen> {
               ),
             ),
             Expanded(
-              child: Text(
-                entry.names[i],
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    view.names[i],
+                    maxLines: was == null ? 2 : 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (was != null)
+                    Text(
+                      'Changed, was ${was.label}',
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.amber,
+                      ),
+                    ),
+                ],
               ),
             ),
             const SizedBox(width: 8),
-            MarkChip(entry.markAt(i)),
+            MarkChip(view.markAt(i)),
           ],
         ),
       ),

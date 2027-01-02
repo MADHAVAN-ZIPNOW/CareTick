@@ -166,10 +166,12 @@ class _SandPainter extends CustomPainter {
     final centre = size.center(Offset.zero);
     final radius = side * 0.4;
     final k = side / 360;
+    // A button-sized cloud shows fewer, finer grains.
+    final small = side < 120;
     // Far grains are faint and small, near grains solid: one draw call per
     // colour and depth keeps it smooth on a phone.
     final groups = List.generate(_colours.length * 3, (_) => <Offset>[]);
-    for (var i = 0; i < _Cloud.count; i++) {
+    for (var i = 0; i < _Cloud.count; i += small ? 5 : 1) {
       final depth = cloud.now[i * 3 + 2];
       final band = depth < 0 ? 0 : (depth < 0.5 ? 1 : 2);
       groups[(i % _colours.length) * 3 + band].add(
@@ -184,7 +186,7 @@ class _SandPainter extends CustomPainter {
         groups[g],
         Paint()
           ..color = _colours[g ~/ 3].withValues(alpha: [0.45, 0.75, 1.0][band])
-          ..strokeWidth = [1.8, 2.5, 3.2][band] * max(k, 0.7)
+          ..strokeWidth = [1.8, 2.5, 3.2][band] * (small ? 0.6 : max(k, 0.7))
           ..strokeCap = StrokeCap.round,
       );
     }

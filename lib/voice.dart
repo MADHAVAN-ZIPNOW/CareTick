@@ -54,7 +54,18 @@ class DeviceVoice implements Voice {
     _words = '';
     if (!_ready) {
       _ready = await _speech.initialize(
-        onError: (_) => _done(),
+        onError: (error) {
+          final code = error.errorMsg;
+          // Hearing nothing is not a fault; anything else is worth showing.
+          if (code.contains('language')) {
+            problem = 'This phone cannot listen in this language yet.';
+          } else if (code.contains('permission')) {
+            problem = 'Allow the microphone for CareTick, then tap to talk.';
+          } else if (code.contains('network')) {
+            problem = 'Listening needs the internet. Please check it.';
+          }
+          _done();
+        },
         // The last words can arrive a moment after "done".
         onStatus: (status) {
           if (status == 'done') {
@@ -74,12 +85,17 @@ class DeviceVoice implements Voice {
       onResult: (result) {
         _words = result.recognizedWords;
         onWords(_words);
+        // Once they are talking, a short silence means they have finished.
+        if (_words.isNotEmpty && !result.finalResult) {
+          _speech.changePauseFor(const Duration(milliseconds: 1300));
+        }
         if (result.finalResult) _done();
       },
       listenOptions: SpeechListenOptions(
         localeId: tamil ? 'ta_IN' : 'en_IN',
         listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 1),
+        // Counted from the moment the mic opens, so leave time to start.
+        pauseFor: const Duration(seconds: 6),
         partialResults: true,
       ),
     );
@@ -99,8 +115,16 @@ class DeviceVoice implements Voice {
   @override
   Future<void> speak(String text) async {
     final tamil = RegExp(r'[\u0B80-\u0BFF]').hasMatch(text);
+    problem = null;
     await _tts.awaitSpeakCompletion(true);
-    await _tts.setLanguage(tamil ? 'ta-IN' : 'en-US');
+    final language = tamil ? 'ta-IN' : 'en-US';
+    if (await _tts.isLanguageAvailable(language) != true) {
+      problem =
+          'This phone has no ${tamil ? 'Tamil' : 'English'} voice. Add it in '
+          'the phone settings under Text-to-speech.';
+      return;
+    }
+    await _tts.setLanguage(language);
     await _tts.setSpeechRate(0.5);
     await _tts.speak(text);
   }

@@ -90,7 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _page == 0
                 ? _scanPage()
                 : _page == 1
-                ? ChatPage(store: store, onNewChat: () => setState(() => _chat++))
+                ? ChatPage(store: store)
                 : _HistoryPage(entries: store.history),
           ),
         ),

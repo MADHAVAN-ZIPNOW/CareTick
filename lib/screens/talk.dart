@@ -63,7 +63,11 @@ class _TalkScreenState extends State<TalkScreen> {
         if (words.trim().isEmpty) {
           setState(() {
             _state = OrbPhase.idle;
-            _reply = _voice.problem ?? '';
+            _reply =
+                _voice.problem ??
+                (widget.store.tamil
+                    ? 'எதுவும் கேட்கவில்லை. தட்டி பேசுங்கள்.'
+                    : 'I did not hear you. Tap the cloud and speak.');
           });
           return;
         }
@@ -79,6 +83,14 @@ class _TalkScreenState extends State<TalkScreen> {
           _reply = answer;
         });
         await _voice.speak(answer);
+        // No voice on this phone: stop and say why, with the answer.
+        if (!old() && _voice.problem != null) {
+          setState(() {
+            _state = OrbPhase.idle;
+            _reply = '$answer\n\n${_voice.problem}';
+          });
+          return;
+        }
       }
     } on SheetException catch (e) {
       if (old()) return;

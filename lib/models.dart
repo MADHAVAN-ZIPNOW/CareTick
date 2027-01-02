@@ -272,6 +272,79 @@ class SheetEntry {
   );
 }
 
+String _plainName(String name) => name
+    .toLowerCase()
+    .replaceFirst(RegExp(r'^\s*(mrs|mr|ms|miss|baby|master)\b'), '')
+    .replaceAll(RegExp(r'[\s.,_/-]'), '');
+
+bool _sameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// The saved file this upload belongs to, or null for a new patient. Two
+/// different names never match. With the admission form photographed its date
+/// must match too; without it the room or the name is enough.
+SheetEntry? previousOf(
+  List<SheetEntry> history,
+  SheetEntry fresh, {
+  required String room,
+  required String patient,
+  required DateTime date,
+}) {
+  final name = _plainName(patient);
+  final dated =
+      fresh.pages.isEmpty || fresh.pagesOf(documentNames.first).isNotEmpty;
+  for (final old in history) {
+    if (old.sample != fresh.sample) continue;
+    final oldName = _plainName(old.patient);
+    if (name.isNotEmpty && oldName.isNotEmpty && name != oldName) continue;
+    final sameRoom = room.isNotEmpty && room == old.room;
+    final sameName = name.isNotEmpty && name == oldName;
+    if ((sameRoom || sameName) && (!dated || _sameDay(date, old.date))) {
+      return old;
+    }
+  }
+  return null;
+}
+
+/// The old file with the new upload laid over it: forms photographed or set
+/// by hand this time take the new mark, all the others keep the old one.
+SheetEntry combine(
+  SheetEntry? previous,
+  SheetEntry fresh, {
+  required Map<String, Mark> manual,
+  required String room,
+  required String patient,
+  required DateTime date,
+}) {
+  Mark? markIn(SheetEntry? e, String name) {
+    final i = e?.names.indexOf(name) ?? -1;
+    return i < 0 ? null : e!.markAt(i);
+  }
+
+  final names = <String>{...documentNames, ...?previous?.extra.keys, ...fresh.extra.keys};
+  Mark mark(String name) =>
+      manual[name] ??
+      (fresh.pagesOf(name).isEmpty ? markIn(previous, name) : null) ??
+      markIn(fresh, name) ??
+      Mark.notApplicable;
+  final again = {for (final p in fresh.pages) p.form.toLowerCase()};
+  final pages = [
+    ...?previous?.pages.where((p) => !again.contains(p.form.toLowerCase())),
+    ...fresh.pages,
+  ];
+  return SheetEntry(
+    room: room.isEmpty ? previous?.room ?? '' : room,
+    date: date,
+    patient: patient.isEmpty ? previous?.patient ?? '' : patient,
+    marks: [for (final n in documentNames) mark(n)],
+    extra: {for (final n in names.skip(documentNames.length)) n: mark(n)},
+    pages: pages,
+    photoPath: fresh.photoPath ?? previous?.photoPath,
+    sample: fresh.sample,
+    savedAt: fresh.savedAt,
+  );
+}
+
 /// One question in the chat and its answer.
 class ChatTurn {
   const ChatTurn(this.question, this.answer, [this.at]);

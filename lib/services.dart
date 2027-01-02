@@ -114,10 +114,17 @@ class Store {
       SheetEntry.fromJson(jsonDecode(s) as Map<String, dynamic>),
   ];
 
-  Future<void> addHistory(SheetEntry entry) => _prefs.setStringList('history', [
-    jsonEncode(entry.toJson()),
-    ...(_prefs.getStringList('history') ?? const <String>[]).take(99),
-  ]);
+  /// Newest first. [replacing] is the older save of the same file, which is
+  /// dropped so that a patient is not listed twice.
+  Future<void> addHistory(SheetEntry entry, {SheetEntry? replacing}) {
+    final gone = replacing?.savedAt.toIso8601String();
+    return _prefs.setStringList('history', [
+      jsonEncode(entry.toJson()),
+      ...(_prefs.getStringList('history') ?? const <String>[])
+          .where((s) => (jsonDecode(s) as Map)['savedAt'] != gone)
+          .take(99),
+    ]);
+  }
 
   String get firstName => name.trim().split(RegExp(r'\s+')).first;
 
@@ -281,15 +288,45 @@ class SheetApi {
     return FormPage.fromJson(reply, path);
   }
 
-  Future<void> save(SheetEntry entry) async {
+  /// Sends the marks to the sheet. [changed] are the forms photographed or set
+  /// by hand this time. The others only fill cells that are still empty, so
+  /// what is already in the sheet is not touched.
+  Future<void> save(SheetEntry entry, {Set<String>? changed}) async {
+    final date = entry.date.toIso8601String().substring(0, 10);
+    final rows = <String, Map<String, dynamic>>{
+      for (var i = 0; i < entry.names.length; i++)
+        if (changed == null || changed.contains(entry.names[i]))
+          entry.names[i]: {
+            'name': entry.names[i],
+            'status': entry.markAt(i).code,
+          }
+        else if (entry.markAt(i) != Mark.notApplicable)
+          entry.names[i]: {
+            'name': entry.names[i],
+            'status': entry.markAt(i).code,
+            'keep': true,
+          },
+    };
+    // A save still waiting for the WPS script is replaced by this one, so its
+    // changes are carried along.
+    final waiting = (await _post({'action': 'pull'}))['entries'] as List?;
+    for (final e in waiting ?? const []) {
+      if (e is! Map || e['room'] != entry.room || e['date'] != date) continue;
+      for (final row in e['rows'] as List? ?? const []) {
+        if (row is! Map || row['keep'] == true || row['status'] == 'na') {
+          continue;
+        }
+        final name = '${row['name']}';
+        if (changed != null && !changed.contains(name)) {
+          rows[name] = {'name': name, 'status': row['status']};
+        }
+      }
+    }
     await _post({
       'action': 'write',
       'room': entry.room,
-      'date': entry.date.toIso8601String().substring(0, 10),
-      'rows': [
-        for (var i = 0; i < entry.names.length; i++)
-          {'name': entry.names[i], 'status': entry.markAt(i).code},
-      ],
+      'date': date,
+      'rows': rows.values.toList(),
     });
   }
 

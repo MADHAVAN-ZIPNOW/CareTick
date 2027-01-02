@@ -1,6 +1,6 @@
 {
-    "version":  "1.6.0",
+    "version":  "1.7.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "cb76476aa471c8e85af36a3f1fe3685910b219d73eec57ee44d3c175d4f086b8",
-    "notes":  "Photograph the whole patient file. New live-talk animation. Chat in the middle with past chats. Share a patient as a ZIP."
+    "sha256":  "a5d6e4c5e3ed89f971cfe591b60274d45b356027bc1fcc270cdb7ef70adf53d3",
+    "notes":  "Live talk now hears you. Sand button for live talk. Cleaner chat. Uploading an old file updates it without duplicates."
 }

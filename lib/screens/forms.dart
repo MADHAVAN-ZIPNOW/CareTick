@@ -59,19 +59,20 @@ class FormsScreen extends StatelessWidget {
       ),
       body: SafeArea(
         child: photographed.isEmpty
-            ? Center(
-                child: entry.photoPath == null
-                    ? const Text('No photos were kept for this entry.')
-                    : FilledButton(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                PhotoScreen(path: entry.photoPath!),
-                          ),
+            ? entry.photoPath == null
+                  ? const Center(
+                      child: Text('No photos were kept for this entry.'),
+                    )
+                  : InteractiveViewer(
+                      maxScale: 6,
+                      child: Center(
+                        child: Image.file(
+                          File(entry.photoPath!),
+                          errorBuilder: (_, _, _) =>
+                              const Text('The photo is no longer on the phone.'),
                         ),
-                        child: const Text('See photo'),
                       ),
-              )
+                    )
             : LayoutBuilder(
                 builder: (context, box) => Pager(
                   itemCount: photographed.length,

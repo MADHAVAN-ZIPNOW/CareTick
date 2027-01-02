@@ -55,6 +55,14 @@ class FakeVoice implements Voice {
   Future<void> stop() async {}
 }
 
+/// The chat's sand cloud never stops moving, so wait a while instead of
+/// waiting for everything to settle.
+Future<void> frames(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -364,7 +372,8 @@ void main() {
       await tester.pumpWidget(CareTickApp(store: store));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chat'));
-      await tester.pumpAndSettle();
+      await frames(tester);
+      expect(find.byTooltip('Live talk'), findsOneWidget);
       expect(find.text('Hi Priya'), findsOneWidget);
       expect(find.byTooltip('Send'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -534,15 +543,80 @@ void main() {
       await tester.pumpWidget(CareTickApp(store: store));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Chat'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Chats'));
-      await tester.pumpAndSettle();
+      await frames(tester);
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await frames(tester);
       expect(find.text('Search chats'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.widgetWithText(FilledButton, 'New chat'));
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(find.text('What is a partograph?'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
+
+  test('uploading an old file again changes only what was photographed', () async {
+    final first = SheetEntry.fromPages([
+      page('Admission Form', room: '208'),
+      page('Pain score', empty: ['Time']),
+      page('TPR Chart'),
+    ]);
+    final again = SheetEntry.fromPages([page('Pain score')]);
+    final previous = previousOf(
+      [first],
+      again,
+      room: '208',
+      patient: '',
+      date: again.date,
+    );
+    expect(previous, same(first));
+    final merged = combine(
+      previous,
+      again,
+      manual: {},
+      room: '208',
+      patient: '',
+      date: first.date,
+    );
+    expect(merged.markAt(merged.names.indexOf('Pain score')), Mark.complete);
+    expect(merged.markAt(merged.names.indexOf('TPR Chart')), Mark.complete);
+    expect(merged.pagesOf('Pain score'), hasLength(1));
+    expect(merged.pagesOf('TPR Chart'), hasLength(1));
+
+    final store = await Store.open();
+    await store.connect('https://script.example/exec', 'code1');
+    await store.addHistory(first);
+    await store.addHistory(merged, replacing: first);
+    expect(store.history, hasLength(1), reason: 'no duplicate');
+
+    late List<dynamic> sent;
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      if (body['action'] == 'write') sent = body['rows'] as List;
+      return http.Response('{"ok":true}', 200);
+    });
+    await SheetApi(store, client: client).save(merged, changed: {'Pain score'});
+    final rows = {for (final r in sent) r['name']: r};
+    expect(rows['Pain score']['keep'], isNull);
+    expect(rows['TPR Chart']['keep'], isTrue);
+    expect(rows.containsKey('Partograph'), isFalse);
+  });
+
+  test('a different patient in the same room is not merged', () {
+    SheetEntry entry(String name) => SheetEntry(
+      room: '208',
+      date: DateTime(2026, 12, 29),
+      marks: SheetApi.exampleMarks(),
+      patient: name,
+    );
+    SheetEntry? found(String name) => previousOf(
+      [entry('Mrs. Meena')],
+      entry(name),
+      room: '208',
+      patient: name,
+      date: DateTime(2026, 12, 29),
+    );
+    expect(found('Kavitha'), isNull);
+    expect(found('meena'), isNotNull);
+  });
 }

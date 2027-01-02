@@ -104,22 +104,28 @@ def fill(entry):
             write_xl([[int(number) + 1]], f"A{last + 1}", sheet_name=SHEET)
             grid[last][0] = int(number) + 1
 
-    # Forms with no photo are N/A, whether or not the app knows their name.
-    marks = {r: "N/A" for r in rows.values()}
-    marks.update({rows[key(m["name"])]: MARKS[m["status"]] for m in entry["rows"]})
-    first, last = min(marks), max(marks)
-    values = [[marks.get(r, text(grid[r][column]))] for r in range(first, last + 1)]
+    # Only cells that really change are written. A form that was not sent, or
+    # was sent only to "keep", never replaces what the cell already holds.
+    old = {r: text(grid[r][column]) for r in rows.values()}
+    marks = {r: "N/A" for r in rows.values() if not old[r]}
+    for m in entry["rows"]:
+        r = rows[key(m["name"])]
+        if not (m.get("keep") and old[r]):
+            marks[r] = MARKS[m["status"]]
+    marks = {r: mark for r, mark in marks.items() if mark != old[r]}
     col = letter(column)
-    room = int(entry["room"]) if entry["room"].isdigit() else entry["room"]
-    write_xl([[room]], f"{col}{head + 1}", sheet_name=SHEET)
-    write_xl([[f"{date.day}-{MONTHS[date.month - 1]}"]], f"{col}{head + 2}", sheet_name=SHEET)
-    write_xl(values, f"{col}{first + 1}", sheet_name=SHEET)
+    if not text(grid[head][column]):
+        room = int(entry["room"]) if entry["room"].isdigit() else entry["room"]
+        write_xl([[room]], f"{col}{head + 1}", sheet_name=SHEET)
+        write_xl([[f"{date.day}-{MONTHS[date.month - 1]}"]], f"{col}{head + 2}", sheet_name=SHEET)
+    for r, mark in sorted(marks.items()):
+        write_xl([[mark]], f"{col}{r + 1}", sheet_name=SHEET)
 
     # Only report success after reading the marks back.
     after = read()
     if any(text(after[r][column]) != mark for r, mark in marks.items()):
         raise RuntimeError(f"Column {col} does not show the marks. Please check it.")
-    return col
+    return col, len(marks)
 
 
 entries = call("pull")["entries"]
@@ -127,8 +133,8 @@ if not entries:
     print("Nothing new from CareTick.")
 for entry in entries:
     try:
-        col = fill(entry)
+        col, changed = fill(entry)
         call("done", entries=[{"key": entry["key"], "stamp": entry["stamp"]}])
-        print(f"Room {entry['room']} ({entry['date']}): written in column {col}.")
+        print(f"Room {entry['room']} ({entry['date']}): column {col}, {changed} cells changed.")
     except Exception as error:
         print(f"Room {entry['room']} ({entry['date']}): NOT written. {error}")

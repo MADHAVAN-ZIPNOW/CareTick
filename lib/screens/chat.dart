@@ -4,16 +4,16 @@ import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
 import 'pager.dart';
+import 'sand_orb.dart';
 import 'talk.dart';
 
 /// Ask anything: answers come from the saved entries and from the web. One
 /// question and its answer per page, with Previous and Next.
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.store, this.api, this.onNewChat});
+  const ChatPage({super.key, required this.store, this.api});
 
   final Store store;
   final SheetApi? api;
-  final VoidCallback? onNewChat;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -120,18 +120,42 @@ class _ChatPageState extends State<ChatPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
-  Widget _body() {
-    if (_asking != null) {
-      return const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  /// The question where the answer will appear, with the cloud under it.
+  Widget _waiting(String question) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Text(question),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
           children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('Thinking…'),
+            SizedBox.square(
+              dimension: 56,
+              child: SandOrb(phase: OrbPhase.thinking, level: () => 0),
+            ),
+            const SizedBox(width: 8),
+            const Text('Thinking…', style: TextStyle(color: AppColors.muted)),
           ],
         ),
-      );
+      ],
+    ),
+  );
+
+  Widget _body() {
+    final asking = _asking;
+    if (asking != null) {
+      return _waiting(asking);
     }
     if (_turns.isNotEmpty) {
       return Pager(
@@ -199,29 +223,6 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
-            TextButton.icon(
-              onPressed: () => Scaffold.of(context).openDrawer(),
-              icon: const Icon(Icons.menu_rounded),
-              label: const Text('Chats'),
-            ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: _asking != null
-                  ? null
-                  : () async {
-                      await widget.store.newChat();
-                      widget.onNewChat?.call();
-                    },
-              icon: const Icon(Icons.add_comment_outlined),
-              label: const Text('New chat'),
-            ),
-          ],
-        ),
-      ),
       Expanded(child: _body()),
       if (_error != null)
         Padding(
@@ -236,10 +237,21 @@ class _ChatPageState extends State<ChatPage> {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         child: Row(
           children: [
-            IconButton.filledTonal(
-              tooltip: 'Live talk',
-              onPressed: _asking == null ? _talk : null,
-              icon: const Icon(Icons.mic_rounded),
+            // The sand cloud is the button for live talk.
+            Tooltip(
+              message: 'Live talk',
+              child: Material(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _asking == null ? _talk : null,
+                  child: SizedBox.square(
+                    dimension: 52,
+                    child: SandOrb(phase: OrbPhase.idle, level: () => 0),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(width: 8),
             Expanded(
