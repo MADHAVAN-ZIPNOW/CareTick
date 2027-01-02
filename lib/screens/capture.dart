@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:cunning_document_scanner/cunning_document_scanner.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,16 +9,12 @@ import 'package:image_picker/image_picker.dart';
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
+import '../trim.dart';
+import 'camera.dart';
+import 'forms.dart';
 import 'pager.dart';
 import 'photo.dart';
 import 'review.dart';
-
-/// The phone's document scanner: finds the page edges and lets the user crop,
-/// rotate, retake and add pages.
-Future<List<String>> scanPages() async {
-  final result = await CunningDocumentScanner.scanDocuments(noOfPages: 100);
-  return result?.images ?? const [];
-}
 
 Future<List<String>> pickPages() async => [
   for (final photo in await ImagePicker().pickMultiImage()) photo.path,
@@ -34,13 +30,13 @@ Future<List<int>> shrink(String path) async =>
     ) ??
     await File(path).readAsBytes();
 
-/// Collect the pages, confirm, and let Claude read them one by one.
+/// Collect the pages and confirm. Claude reads them and fills the sheet.
 class CaptureScreen extends StatefulWidget {
   const CaptureScreen({
     super.key,
     required this.store,
     this.fromGallery = false,
-    this.scan = scanPages,
+    this.scan,
     this.pick = pickPages,
     this.prepare = shrink,
     this.api,
@@ -48,7 +44,8 @@ class CaptureScreen extends StatefulWidget {
 
   final Store store;
   final bool fromGallery;
-  final Future<List<String>> Function() scan;
+  /// Takes the pages. Null means CareTick's own camera.
+  final Future<List<String>> Function()? scan;
   final Future<List<String>> Function() pick;
   final Future<List<int>> Function(String path) prepare;
   final SheetApi? api;
@@ -66,18 +63,35 @@ class _CaptureScreenState extends State<CaptureScreen> {
   bool _reading = false;
   String _error = '';
 
+  /// Set once every page is read, so that a failed send can be tried again.
+  SheetEntry? _entry;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _add(widget.fromGallery ? widget.pick : widget.scan),
+      (_) => _add(widget.fromGallery ? widget.pick : _camera),
     );
+  }
+
+  Future<List<String>> _camera() async {
+    final scan = widget.scan;
+    if (scan != null) return scan();
+    final photos = await Navigator.of(context).push<List<String>>(
+      MaterialPageRoute(builder: (_) => const CameraScreen()),
+    );
+    return photos ?? const [];
   }
 
   Future<void> _add(Future<List<String>> Function() source) async {
     try {
       final photos = await source();
-      if (mounted) setState(() => _photos.addAll(photos));
+      if (mounted) {
+        setState(() {
+          _photos.addAll(photos);
+          _entry = null;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -100,17 +114,15 @@ class _CaptureScreenState extends State<CaptureScreen> {
         if (!_read.containsKey(p)) p,
     ];
     var next = 0;
-    // Two pages at a time.
+    // Three pages at a time.
     Future<void> worker() async {
       while (next < waiting.length && mounted) {
         final path = waiting[next++];
         try {
           if (store.connected) {
-            _read[path] = await _api.readPage(
-              path,
-              await widget.prepare(path),
-              forms,
-            );
+            final picture = await widget.prepare(path);
+            final page = await _api.readPage(path, picture, forms);
+            _read[path] = await _trimmed(page, picture);
           }
         } on SheetException catch (e) {
           _error = e.message;
@@ -121,33 +133,103 @@ class _CaptureScreenState extends State<CaptureScreen> {
       }
     }
 
-    await Future.wait([worker(), worker()]);
+    await Future.wait([worker(), worker(), worker()]);
     if (!mounted) return;
     if (store.connected && _photos.any((p) => !_read.containsKey(p))) {
       setState(() => _reading = false);
       return;
     }
-    final SheetEntry entry;
-    if (store.connected) {
-      entry = SheetEntry.fromPages(
-        await _keep([for (final p in _photos) _read[p]!]),
-        newForms: store.newForms,
-      );
-    } else {
-      entry = SheetEntry(
+    if (!store.connected) {
+      // Practice mode has no sheet, so the example marks are only shown.
+      final entry = SheetEntry(
         room: '201',
         date: DateTime.now(),
         marks: SheetApi.exampleMarks(),
         photoPath: _photos.first,
         sample: true,
       );
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => ReviewScreen(store: store, entry: entry),
+        ),
+      );
+      return;
     }
+    await _send();
+  }
+
+  /// Writes to the sheet with no questions asked. An older file of the same
+  /// patient is updated, not doubled.
+  Future<void> _send() async {
+    final store = widget.store;
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final fresh = _entry ??= SheetEntry.fromPages(
+      await _keep([for (final p in _photos) _read[p]!]),
+      newForms: store.newForms,
+    );
+    final previous = previousOf(
+      store.history,
+      fresh,
+      room: fresh.room,
+      patient: fresh.patient,
+      date: fresh.date,
+    );
+    final admission = fresh.pagesOf(documentNames.first).isNotEmpty;
+    // The sheet needs a heading for the column: the room, else the name.
+    var room = fresh.room.isNotEmpty ? fresh.room : previous?.room ?? '';
+    if (room.isEmpty) room = fresh.patient;
+    if (room.isEmpty) room = 'No room';
+    final entry = combine(
+      previous,
+      fresh,
+      // A page that could not be judged is red, so that someone looks at it.
+      manual: {
+        for (var i = 0; i < fresh.names.length; i++)
+          if (fresh.markAt(i) == Mark.unclear) fresh.names[i]: Mark.incomplete,
+      },
+      room: room,
+      patient: fresh.patient,
+      date: previous != null && !admission ? previous.date : fresh.date,
+    );
+    try {
+      await _api.save(entry, changed: {for (final p in fresh.pages) p.form});
+    } on SheetException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _reading = false;
+        });
+      }
+      return;
+    }
+    await store.addNewForms(entry.extra.keys);
+    await store.addHistory(entry, replacing: previous);
     if (!mounted) return;
-    await Navigator.of(context).pushReplacement(
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Sent to the sheet.')),
+    );
+    await navigator.pushReplacement(
       MaterialPageRoute(
-        builder: (_) => ReviewScreen(store: store, entry: entry),
+        builder: (_) => FormsScreen(entry: entry, store: store),
       ),
     );
+  }
+
+  /// A copy of the photo cut to the paper, if the paper was found.
+  Future<FormPage> _trimmed(FormPage page, List<int> picture) async {
+    final box = page.box;
+    if (box == null) return page;
+    try {
+      final cut = await compute(trimToPage, (
+        Uint8List.fromList(picture),
+        box,
+      ));
+      final file = await File('${page.path}_page.jpg').writeAsBytes(cut);
+      return FormPage.fromJson(page.toJson(), file.path);
+    } catch (_) {
+      return page;
+    }
   }
 
   /// Keeps each photo under its form's name, as the scanner's files are
@@ -189,8 +271,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          '$_error\n$left pages not read. Try again, or '
-                          'delete them.',
+                          left == 0
+                              ? '$_error\nTap Confirm to send again.'
+                              : '$_error\n$left pages not read. Try again, '
+                                    'or delete them.',
                           textAlign: TextAlign.center,
                           maxLines: 4,
                           style: const TextStyle(color: AppColors.red),
@@ -200,7 +284,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () => _add(widget.scan),
+                            onPressed: () => _add(_camera),
                             icon: const Icon(Icons.add_a_photo_outlined),
                             label: const Text('Add pages'),
                           ),
@@ -229,8 +313,10 @@ class _CaptureScreenState extends State<CaptureScreen> {
         const CircularProgressIndicator(),
         const SizedBox(height: 16),
         Text(
-          'Reading page ${min(_read.length + 1, _photos.length)} '
-          'of ${_photos.length}…',
+          _read.length == _photos.length
+              ? 'Writing to the sheet…'
+              : 'Reading page ${min(_read.length + 1, _photos.length)} '
+                    'of ${_photos.length}…',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),
@@ -321,6 +407,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
             visualDensity: VisualDensity.compact,
             onPressed: () => setState(() {
               _read.remove(_photos.removeAt(i));
+              _entry = null;
               if (_photos.isEmpty) _error = '';
             }),
             icon: const Icon(Icons.close_rounded, size: 18),

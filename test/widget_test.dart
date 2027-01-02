@@ -13,6 +13,8 @@ import 'package:caretick/screens/review.dart';
 import 'package:caretick/screens/talk.dart';
 import 'package:caretick/voice.dart';
 import 'package:caretick/services.dart';
+import 'package:caretick/trim.dart';
+import 'package:image/image.dart' as img;
 import 'package:caretick/share.dart';
 import 'package:archive/archive.dart';
 import 'package:caretick/theme.dart';
@@ -288,11 +290,15 @@ void main() {
       usePhone(tester, size);
       final store = await Store.open();
       await store.connect('https://script.example/exec', 'code1');
+      final sent = <String>[];
       final api = SheetApi(
         store,
         client: MockClient((request) async {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
-          expect(body['action'], 'page');
+          sent.add(body['action'] as String);
+          if (body['action'] != 'page') {
+            return http.Response('{"ok":true}', 200);
+          }
           expect(body['forms'], contains('Pain score'));
           return http.Response(
             '{"ok":true,"form":"Pain score","emptyFields":[],'
@@ -322,7 +328,11 @@ void main() {
         await Future<void>.delayed(const Duration(seconds: 1));
       });
       await tester.pumpAndSettle();
-      expect(find.text('Check the marks'), findsOneWidget);
+      // No questions: it goes to the sheet and shows what was saved.
+      expect(sent, ['page', 'pull', 'write']);
+      expect(find.byType(FormsScreen), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(store.history.single.room, '208');
       expect(tester.takeException(), isNull);
     });
 
@@ -618,5 +628,12 @@ void main() {
     );
     expect(found('Kavitha'), isNull);
     expect(found('meena'), isNotNull);
+  });
+
+  test('a photo is cut to the paper, but never on a doubtful box', () {
+    final photo = img.encodeJpg(img.Image(width: 1000, height: 800));
+    final cut = img.decodeJpg(trimToPage((photo, [0.2, 0.1, 0.8, 0.9])))!;
+    expect((cut.width, cut.height), (640, 672));
+    expect(trimToPage((photo, [0.4, 0.4, 0.5, 0.5])), same(photo));
   });
 }

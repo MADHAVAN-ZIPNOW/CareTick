@@ -1,6 +1,6 @@
 {
-    "version":  "1.7.0",
+    "version":  "1.8.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "a5d6e4c5e3ed89f971cfe591b60274d45b356027bc1fcc270cdb7ef70adf53d3",
-    "notes":  "Live talk now hears you. Sand button for live talk. Cleaner chat. Uploading an old file updates it without duplicates."
+    "sha256":  "81bf4aa6d771d8c0e1bb46a5f2ac28b2a97778821bf319bb176c36eae7e7a7d0",
+    "notes":  "Quick camera: one tap per page. Pages are trimmed and sent to the sheet with no questions."
 }

@@ -87,6 +87,7 @@ class FormPage {
     this.date = '',
     this.patient = '',
     this.summary = '',
+    this.box,
   });
 
   /// The form's name, as written in the sheet.
@@ -103,6 +104,9 @@ class FormPage {
   final String patient;
   final String summary;
 
+  /// Where the paper is in the photo, when it was just read. Not kept.
+  final List<double>? box;
+
   factory FormPage.fromJson(Map<String, dynamic> json, [String? path]) {
     final form = '${json['form'] ?? ''}'.trim();
     return FormPage(
@@ -116,6 +120,7 @@ class FormPage {
       date: '${json['date'] ?? ''}',
       patient: '${json['patient'] ?? ''}',
       summary: '${json['summary'] ?? ''}',
+      box: (json['box'] as List?)?.map((v) => (v as num).toDouble()).toList(),
     );
   }
 

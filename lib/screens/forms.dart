@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../services.dart';
 import '../share.dart';
 import '../theme.dart';
 import 'pager.dart';
@@ -32,7 +33,10 @@ Future<void> showPages(
 
 /// A patient's saved forms: the ones photographed, under their names.
 class FormsScreen extends StatelessWidget {
-  const FormsScreen({super.key, required this.entry});
+  const FormsScreen({super.key, required this.entry, this.store});
+
+  /// When given, the marks can be corrected from here.
+  final Store? store;
 
   final SheetEntry entry;
 
@@ -50,6 +54,16 @@ class FormsScreen extends StatelessWidget {
           entry.patient.isEmpty ? 'Room ${entry.room}' : entry.patient,
         ),
         actions: [
+          if (store != null)
+            IconButton(
+              tooltip: 'Correct the marks',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (_) => ReviewScreen(store: store!, entry: entry),
+                ),
+              ),
+            ),
           IconButton(
             tooltip: 'Share as ZIP',
             icon: const Icon(Icons.share_outlined),

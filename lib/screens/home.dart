@@ -91,7 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? _scanPage()
                 : _page == 1
                 ? ChatPage(store: store)
-                : _HistoryPage(entries: store.history),
+                : _HistoryPage(entries: store.history, store: store),
           ),
         ),
       ),
@@ -194,7 +194,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
 /// Saved entries, as many as fit, with Previous and Next instead of scrolling.
 class _HistoryPage extends StatefulWidget {
-  const _HistoryPage({required this.entries});
+  const _HistoryPage({required this.entries, required this.store});
+
+  final Store store;
 
   final List<SheetEntry> entries;
 
@@ -212,7 +214,7 @@ class _HistoryPageState extends State<_HistoryPage> {
       child: ListTile(
         isThreeLine: true,
         onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => FormsScreen(entry: e)),
+          MaterialPageRoute(builder: (_) => FormsScreen(entry: e, store: widget.store)),
         ),
         leading: CircleAvatar(
           backgroundColor: colors.primaryContainer,

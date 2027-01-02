@@ -260,7 +260,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 ],
               ),
             ),
-            if (previous != null)
+            if (previous != null && previous.savedAt != entry.savedAt)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
