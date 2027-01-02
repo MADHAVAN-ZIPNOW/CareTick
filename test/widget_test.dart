@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:caretick/main.dart';
 import 'package:caretick/models.dart';
 import 'package:caretick/screens/camera.dart';
+import 'package:caretick/screens/chat.dart';
 import 'package:caretick/screens/capture.dart';
 import 'package:caretick/screens/crop.dart';
 import 'package:caretick/screens/forms.dart';
@@ -808,6 +809,52 @@ void main() {
       expect(find.text('New version 9.0.0'), findsOneWidget);
       expect(find.text('Update'), findsOneWidget);
       expect(find.text('Later'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('chat scrolls, types by voice and clears at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      SharedPreferences.setMockInitialValues({
+        'sheetUrl': 'https://example.com/exec',
+        'accessCode': 'code',
+      });
+      final store = await Store.open();
+      await store.addChat(const ChatTurn('first question', 'first answer'));
+      await store.addChat(const ChatTurn('second question', 'second answer'));
+      final api = SheetApi(
+        store,
+        chatKey: '',
+        client: MockClient(
+          (request) async => http.Response(
+            jsonEncode({'ok': true, 'answer': 'Two.'}),
+            200,
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ChatPage(store: store, api: api, voice: FakeVoice()),
+          ),
+        ),
+      );
+      await frames(tester);
+      // Both are on one screen that scrolls; there are no pages.
+      expect(find.text('second answer'), findsOneWidget);
+      expect(find.text('Next'), findsNothing);
+      await tester.tap(find.byTooltip('Speak'));
+      await frames(tester);
+      final box = tester.widget<TextField>(find.byType(TextField));
+      expect(box.controller!.text, 'how many today');
+      await tester.tap(find.byTooltip('Send'));
+      await frames(tester);
+      expect(box.controller!.text, isEmpty);
+      expect(find.text('Two.'), findsOneWidget);
+      expect(find.byTooltip('Live talk'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

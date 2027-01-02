@@ -3,17 +3,18 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
-import 'pager.dart';
+import '../voice.dart';
 import 'sand_orb.dart';
 import 'talk.dart';
 
-/// Ask anything: answers come from the saved entries and from the web. One
-/// question and its answer per page, with Previous and Next.
+/// Ask anything: answers come from the saved entries and from the web. The
+/// whole chat scrolls as one, newest at the bottom.
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.store, this.api});
+  const ChatPage({super.key, required this.store, this.api, this.voice});
 
   final Store store;
   final SheetApi? api;
+  final Voice? voice;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -22,23 +23,28 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
   late List<ChatTurn> _turns = widget.store.chat;
-  late PageController _pages = PageController(initialPage: _lastPage);
+  late final Voice _voice = widget.voice ?? DeviceVoice();
   String? _asking;
   String? _error;
-
-  int get _lastPage => _turns.isEmpty ? 0 : _turns.length - 1;
+  bool _listening = false;
 
   @override
   void dispose() {
+    if (_listening) _voice.stop();
     _input.dispose();
-    _pages.dispose();
     super.dispose();
   }
 
   Future<void> _send([String? suggestion]) async {
     final question = (suggestion ?? _input.text).trim();
     if (question.isEmpty || _asking != null) return;
+    if (_listening) {
+      _listening = false;
+      await _voice.stop();
+      if (!mounted) return;
+    }
     FocusScope.of(context).unfocus();
+    _input.clear();
     setState(() {
       _asking = question;
       _error = null;
@@ -48,20 +54,44 @@ class _ChatPageState extends State<ChatPage> {
       final answer = await api.ask(question, _turns);
       await widget.store.addChat(ChatTurn(question, answer));
       if (!mounted) return;
-      _input.clear();
-      final old = _pages;
       setState(() {
         _turns = widget.store.chat;
-        _pages = PageController(initialPage: _lastPage);
         _asking = null;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     } on SheetException catch (e) {
       if (!mounted) return;
+      // The question goes back in the box, to send again.
+      if (_input.text.isEmpty) _input.text = question;
       setState(() {
         _error = e.message;
         _asking = null;
       });
+    }
+  }
+
+  /// Voice typing: what is said appears in the box, to check and send.
+  Future<void> _dictate() async {
+    if (_listening) return _voice.finish();
+    final typed = _input.text.trim();
+    void show(String words) {
+      if (mounted && _listening && words.isNotEmpty) {
+        _input.text = typed.isEmpty ? words : '$typed $words';
+      }
+    }
+
+    setState(() {
+      _listening = true;
+      _error = null;
+    });
+    try {
+      show(await _voice.listen(tamil: widget.store.tamil, onWords: show));
+      if (mounted) setState(() => _error = _voice.problem);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Listening did not work. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _listening = false);
     }
   }
 
@@ -79,92 +109,82 @@ class _ChatPageState extends State<ChatPage> {
         child: SelectableText(text),
       ),
     );
-    // Answers are short; this only scrolls on a very small phone.
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (turn.at != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                uploadedAt(turn.at!),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (turn.at != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              uploadedAt(turn.at!),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
             ),
-          bubble(turn.question, colors.primaryContainer, Alignment.centerRight),
-          bubble(
-            turn.answer,
-            colors.surfaceContainerHighest,
-            Alignment.centerLeft,
           ),
-        ],
-      ),
+        bubble(turn.question, colors.primaryContainer, Alignment.centerRight),
+        bubble(
+          turn.answer,
+          colors.surfaceContainerHighest,
+          Alignment.centerLeft,
+        ),
+      ],
     );
   }
 
   Future<void> _talk() async {
     FocusScope.of(context).unfocus();
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => TalkScreen(store: widget.store)),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => TalkScreen(store: widget.store)));
     if (!mounted) return;
-    final old = _pages;
     setState(() {
       _turns = widget.store.chat;
-      _pages = PageController(initialPage: _lastPage);
       _error = null;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
   /// The question where the answer will appear, with the cloud under it.
-  Widget _waiting(String question) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Text(question),
+  Widget _waiting(String question) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(18),
           ),
+          child: Text(question),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            SizedBox.square(
-              dimension: 56,
-              child: SandOrb(phase: OrbPhase.thinking, level: () => 0),
-            ),
-            const SizedBox(width: 8),
-            const Text('Thinking…', style: TextStyle(color: AppColors.muted)),
-          ],
-        ),
-      ],
-    ),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          SizedBox.square(
+            dimension: 56,
+            child: SandOrb(phase: OrbPhase.thinking, level: () => 0),
+          ),
+          const SizedBox(width: 8),
+          const Text('Thinking…', style: TextStyle(color: AppColors.muted)),
+        ],
+      ),
+    ],
   );
 
   Widget _body() {
     final asking = _asking;
-    if (asking != null) {
-      return _waiting(asking);
-    }
-    if (_turns.isNotEmpty) {
-      return Pager(
-        key: ValueKey(_turns.length),
-        controller: _pages,
-        initialPage: _lastPage,
-        itemCount: _turns.length,
-        perPage: 1,
-        pageBuilder: (context, start, end) => _turn(_turns[start]),
+    if (asking != null || _turns.isNotEmpty) {
+      final items = [
+        for (final turn in _turns) _turn(turn),
+        if (asking != null) _waiting(asking),
+      ];
+      // Reversed, so it opens at the newest message and stays there.
+      return ListView(
+        reverse: true,
+        // Room at the bottom for the live talk button.
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 76),
+        children: items.reversed.toList(),
       );
     }
     // Same width, one under another, so the suggestions line up.
@@ -192,10 +212,7 @@ class _ChatPageState extends State<ChatPage> {
               const SizedBox(height: 18),
               for (final (icon, q) in const [
                 (Icons.today_outlined, 'What did I save today?'),
-                (
-                  Icons.rule_outlined,
-                  'Which documents are often incomplete?',
-                ),
+                (Icons.rule_outlined, 'Which documents are often incomplete?'),
                 (Icons.help_outline, 'What is a partograph?'),
               ])
                 Padding(
@@ -223,7 +240,34 @@ class _ChatPageState extends State<ChatPage> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Expanded(child: _body()),
+      Expanded(
+        child: Stack(
+          children: [
+            Positioned.fill(child: _body()),
+            // The sand cloud is the button for live talk.
+            Positioned(
+              right: 14,
+              bottom: 6,
+              child: Tooltip(
+                message: 'Live talk',
+                child: Material(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  elevation: 3,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: _asking == null && !_listening ? _talk : null,
+                    child: SizedBox.square(
+                      dimension: 60,
+                      child: SandOrb(phase: OrbPhase.idle, level: () => 0),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
       if (_error != null)
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -237,21 +281,11 @@ class _ChatPageState extends State<ChatPage> {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         child: Row(
           children: [
-            // The sand cloud is the button for live talk.
-            Tooltip(
-              message: 'Live talk',
-              child: Material(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: _asking == null ? _talk : null,
-                  child: SizedBox.square(
-                    dimension: 52,
-                    child: SandOrb(phase: OrbPhase.idle, level: () => 0),
-                  ),
-                ),
-              ),
+            IconButton.filledTonal(
+              tooltip: _listening ? 'Stop listening' : 'Speak',
+              onPressed: _asking == null ? _dictate : null,
+              color: _listening ? AppColors.red : null,
+              icon: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded),
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -262,8 +296,8 @@ class _ChatPageState extends State<ChatPage> {
                 maxLines: 3,
                 textInputAction: TextInputAction.send,
                 onSubmitted: _send,
-                decoration: const InputDecoration(
-                  hintText: 'Ask anything',
+                decoration: InputDecoration(
+                  hintText: _listening ? 'Listening…' : 'Ask anything',
                   counterText: '',
                 ),
               ),
