@@ -175,14 +175,7 @@ class _ChatDrawerState extends State<ChatDrawer> {
       child: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: FilledButton.icon(
-                onPressed: () => _open(''),
-                icon: const Icon(Icons.add),
-                label: const Text('New chat'),
-              ),
-            ),
+            const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: TextField(
@@ -245,6 +238,17 @@ class _ChatDrawerState extends State<ChatDrawer> {
                         ),
                       ),
                     ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _open(''),
+                  icon: const Icon(Icons.add),
+                  label: const Text('New chat'),
+                ),
+              ),
             ),
           ],
         ),

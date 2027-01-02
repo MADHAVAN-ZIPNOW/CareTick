@@ -141,7 +141,7 @@ class _ChatPageState extends State<ChatPage> {
       _error = null;
     });
     try {
-      show(await _voice.listen(tamil: widget.store.tamil, onWords: show));
+      show(await _voice.listen(tamil: widget.store.typeTamil, onWords: show));
       if (mounted) setState(() => _error = _voice.problem);
     } catch (_) {
       if (mounted) {
@@ -348,6 +348,24 @@ class _ChatPageState extends State<ChatPage> {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         child: Row(
           children: [
+            Tooltip(
+              message: 'Microphone language',
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(36, 40),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: _listening
+                    ? null
+                    : () async {
+                        await widget.store.setTypeTamil(
+                          !widget.store.typeTamil,
+                        );
+                        if (mounted) setState(() {});
+                      },
+                child: Text(widget.store.typeTamil ? 'த' : 'EN'),
+              ),
+            ),
             IconButton.filledTonal(
               tooltip: _listening ? 'Stop listening' : 'Speak',
               onPressed: _asking == null ? _dictate : null,

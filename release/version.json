@@ -1,6 +1,6 @@
 {
-    "version":  "1.11.0",
+    "version":  "1.12.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "5aa73ac060f4c118e364eab0632c24917fee173e2798478b94ace4fab81b578d",
-    "notes":  "Share a chat as PDF, copy, edit and read aloud in chat, easy date filter, and a greeting that changes with the time."
+    "sha256":  "f89e720ad3c53110e5df6361ea331d47d1139d0042b21c19f5f4f1851d5a9cd5",
+    "notes":  "Faster voice in live talk, talk over it to stop, keeps listening, voice chooser, microphone language button, New chat at the bottom."
 }

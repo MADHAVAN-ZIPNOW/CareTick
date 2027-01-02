@@ -59,6 +59,18 @@ class FakeVoice implements Voice {
   Future<void> speak(String text) async => spoken.add(text);
 
   @override
+  Future<void> watch(void Function() onSpeech) async {}
+
+  @override
+  Future<void> unwatch() async {}
+
+  @override
+  Future<List<VoiceChoice>> voices(bool tamil) async => const [];
+
+  @override
+  Future<void> choose(bool tamil, String name) async {}
+
+  @override
   Future<void> stop() async {}
 }
 
@@ -888,5 +900,40 @@ void main() {
     expect(at(19), contains('Lovely evening, Priya'));
     expect(at(23), contains('Night hero Priya'));
     expect(at(2), contains('Night hero Priya'));
+  });
+
+  test('talking over the reading is noticed, its own echo is not', () {
+    const piece = Duration(milliseconds: 100);
+    final over = TalkOver();
+    for (var i = 0; i < 30; i++) {
+      expect(over.hear(-35, piece), isFalse, reason: 'its own sound');
+    }
+    expect(over.hear(-12, piece), isFalse, reason: 'one bang is not talking');
+    expect(over.hear(-35, piece), isFalse);
+    expect(over.hear(-12, piece), isFalse);
+    expect(over.hear(-12, piece), isFalse);
+    expect(over.hear(-12, piece), isTrue);
+    expect(loudness(Uint8List(320)), -120);
+    expect(
+      loudness(Uint8List.fromList([for (var i = 0; i < 160; i++) ...[0, 64]])),
+      closeTo(-6, 0.1),
+    );
+  });
+
+  test('a woman reads English, and Tamil gets the online voice', () {
+    const voices = [
+      (name: 'en-us-x-iom-local', online: false),
+      (name: 'en-us-x-sfg-network', online: true),
+      (name: 'en-us-x-sfg-local', online: false),
+    ];
+    expect(defaultVoice(voices, false), 'en-us-x-sfg-local');
+    expect(
+      defaultVoice(const [
+        (name: 'ta-in-x-tac-local', online: false),
+        (name: 'ta-in-x-tac-network', online: true),
+      ], true),
+      'ta-in-x-tac-network',
+    );
+    expect(sentences('Hi there. How are you? சரி.'), hasLength(3));
   });
 }

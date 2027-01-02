@@ -17,6 +17,11 @@ class Store {
 
   final SharedPreferences _prefs;
 
+  /// The language the chat box microphone writes in. Kept apart from live
+  /// talk, which follows the language of the last answer.
+  bool get typeTamil => _prefs.getBool('typeTamil') ?? false;
+  Future<void> setTypeTamil(bool on) => _prefs.setBool('typeTamil', on);
+
   /// Picks up what the background sending has written.
   Future<void> reload() => _prefs.reload();
 

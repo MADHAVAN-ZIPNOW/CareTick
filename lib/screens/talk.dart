@@ -47,6 +47,7 @@ class _TalkScreenState extends State<TalkScreen> {
   Future<void> _talk() async {
     final turn = ++_turn;
     bool old() => !mounted || turn != _turn;
+    var quiet = 0;
     try {
       while (!old()) {
         setState(() {
@@ -61,6 +62,11 @@ class _TalkScreenState extends State<TalkScreen> {
         );
         if (old()) return;
         if (words.trim().isEmpty) {
+          // A few quiet moments are fine: it keeps listening without a tap.
+          if (_voice.problem == null && ++quiet < 4) {
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            continue;
+          }
           setState(() {
             _state = OrbPhase.idle;
             _reply =
@@ -71,18 +77,29 @@ class _TalkScreenState extends State<TalkScreen> {
           });
           return;
         }
+        quiet = 0;
         _show(OrbPhase.thinking);
         final answer = await _api.ask(words.trim(), widget.store.chat);
         await widget.store.addChat(ChatTurn(words.trim(), answer));
         // Listen next in whatever language the answer came in, so saying
         // "talk in Tamil" is all it takes.
-        await widget.store.setTamil(RegExp(r'[\u0B80-\u0BFF]').hasMatch(answer));
+        await widget.store.setTamil(
+          RegExp(r'[\u0B80-\u0BFF]').hasMatch(answer),
+        );
         if (old()) return;
         setState(() {
           _state = OrbPhase.speaking;
           _reply = answer;
         });
+        var talkedOver = false;
+        await _voice.watch(() {
+          talkedOver = true;
+          _voice.stop();
+        });
+        if (old()) return;
         await _voice.speak(answer);
+        await _voice.unwatch();
+        if (talkedOver && !old()) await _goAhead();
         // No voice on this phone: stop and say why, with the answer.
         if (!old() && _voice.problem != null) {
           setState(() {
@@ -107,6 +124,82 @@ class _TalkScreenState extends State<TalkScreen> {
     }
   }
 
+  Future<void> _goAhead() =>
+      _voice.speak(widget.store.tamil ? 'சொல்லுங்க.' : 'Go ahead.');
+
+  /// Picks the language to listen in and the voice to answer with.
+  Future<void> _settings() async {
+    _turn++;
+    _show(OrbPhase.idle);
+    await _voice.stop();
+    if (!mounted) return;
+    var tamil = widget.store.tamil;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('English')),
+                    ButtonSegment(value: true, label: Text('தமிழ்')),
+                  ],
+                  selected: {tamil},
+                  onSelectionChanged: (choice) async {
+                    update(() => tamil = choice.first);
+                    await widget.store.setTamil(tamil);
+                  },
+                ),
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('Tap a voice to hear it and keep it.'),
+                ),
+                Flexible(
+                  child: FutureBuilder<List<VoiceChoice>>(
+                    key: ValueKey(tamil),
+                    future: _voice.voices(tamil),
+                    builder: (context, found) => ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final (i, v) in (found.data ?? const []).indexed)
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.record_voice_over),
+                            title: Text('Voice ${i + 1}'),
+                            subtitle: Text(
+                              '${v.online ? 'Online' : 'On phone'} · ${v.name}',
+                            ),
+                            onTap: () async {
+                              await _voice.stop();
+                              await _voice.choose(tamil, v.name);
+                              await _voice.speak(
+                                tamil
+                                    ? 'வணக்கம், நான் உங்களுக்கு உதவுகிறேன்.'
+                                    : 'Hi there, I am happy to help you.',
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await _voice.stop();
+  }
+
   Future<void> _tap() async {
     switch (_state) {
       case OrbPhase.idle:
@@ -120,7 +213,8 @@ class _TalkScreenState extends State<TalkScreen> {
       case OrbPhase.speaking:
         _turn++;
         await _voice.stop();
-        await _talk();
+        await _goAhead();
+        if (mounted) await _talk();
     }
   }
 
@@ -130,7 +224,8 @@ class _TalkScreenState extends State<TalkScreen> {
       OrbPhase.idle => ta ? 'பேச தட்டவும்' : 'Tap to talk',
       OrbPhase.listening => ta ? 'கேட்கிறேன்…' : 'Listening…',
       OrbPhase.thinking => ta ? 'யோசிக்கிறேன்…' : 'Thinking…',
-      OrbPhase.speaking => ta ? 'நிறுத்த தட்டவும்' : 'Tap to interrupt',
+      OrbPhase.speaking =>
+        ta ? 'பேசுங்க அல்லது தட்டவும்' : 'Speak or tap to stop',
     };
   }
 
@@ -167,7 +262,11 @@ class _TalkScreenState extends State<TalkScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    const SizedBox(width: 48),
+                    IconButton.outlined(
+                      tooltip: 'Voice and language',
+                      onPressed: _settings,
+                      icon: const Icon(Icons.record_voice_over_outlined),
+                    ),
                   ],
                 ),
                 Expanded(
