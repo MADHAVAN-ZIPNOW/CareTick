@@ -171,7 +171,7 @@ def run_once():
 
 # Click Run once: it keeps looking for new files from the phone for this long.
 # Set to 0 to write what is waiting and stop.
-WATCH_MINUTES = 60
+WATCH_MINUTES = 4  # WPS stops a script that runs about 5 minutes
 EVERY_SECONDS = 20
 
 restyle_earlier()
