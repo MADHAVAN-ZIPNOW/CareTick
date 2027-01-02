@@ -1,16 +1,26 @@
   /**
   * CareTick relay: sends chart photos to Team Pulse, which reads them with the shared
-  * Claude account, and keeps the checked marks until the script in the WPS sheet
-  * collects them. No paid API key and no Google Sheet are needed.
+  * Claude account, and writes the checked marks, with their colours, into a shared
+  * Google Sheet. No paid API key is needed.
   *
   * Setup at script.google.com: in Project Settings > Script properties add
   *   POOL_APP_KEY  CareTick's key, the same one listed in Team Pulse's POOL_APPS
-  *   ACCESS_CODE   a long secret word; the same one goes into CareTick and WPS
+  *   ACCESS_CODE   a long secret word; the same one goes into CareTick
+  *   SHEET_LINK    the link of the Google Sheet to fill
   * Then run testSetup once, and deploy as a Web app.
+  * Without SHEET_LINK the marks wait for the script in a WPS sheet instead.
   */
 
   var TEAMPULSE_URL = 'https://team-pulse-mj1g.onrender.com';
   var STATUSES = ['complete', 'incomplete', 'doctor_sign', 'na', 'unclear'];
+  // The sheet's own marks and colours.
+  var CELLS = {
+    complete: ['✓', '#92d050'],
+    incomplete: ['×', '#ff0000'],
+    doctor_sign: ['×', '#3399ff'],
+    na: ['N/A', '#c0c0c0'],
+  };
+  var MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
   function doPost(e) {
     try {
@@ -38,6 +48,8 @@
       throw new Error('Team Pulse answered ' + status + '. Check POOL_APP_KEY and that Team Pulse is deployed.');
     }
     Logger.log('Team Pulse accepts the key.');
+    if (link_()) Logger.log('The sheet opens: ' + sheet_().getName());
+    else Logger.log('SHEET_LINK is not set, so no Google Sheet is filled.');
   }
 
   function callTeamPulse_(payload, path) {
@@ -140,12 +152,109 @@
         throw new Error('Please check "' + row.name + '" first.');
       }
     });
+    if (link_()) {
+      locked_(function () {
+        fill_(sheet_(), room, body.date, rows);
+      });
+      return { ok: true };
+    }
     var key = 'entry ' + body.date + ' ' + room;
     var entry = { key: key, stamp: Utilities.getUuid(), room: room, date: body.date, rows: rows };
     locked_(function (store) {
       store.setProperty(key, JSON.stringify(entry));
     });
     return { ok: true };
+  }
+
+  function link_() {
+    return (PropertiesService.getScriptProperties().getProperty('SHEET_LINK') || '').trim();
+  }
+
+  function sheet_() {
+    var book = SpreadsheetApp.openByUrl(link_());
+    return book.getSheetByName('PS1') || book.getSheets()[0];
+  }
+
+  function key_(text) {
+    return String(text).trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  /** A date cell as "month-day", however it is shown. */
+  function day_(value, shown) {
+    if (value instanceof Date) return value.getMonth() + 1 + '-' + value.getDate();
+    var found = /^(\d{1,2})[- ]([A-Za-z]{3})/.exec(shown);
+    return found ? MONTHS.indexOf(found[2].toLowerCase()) + 1 + '-' + Number(found[1]) : '';
+  }
+
+  /**
+  * Writes one patient file into its column: the one with this room and date, else
+  * the first empty one. A form that was not photographed never replaces what a
+  * cell already holds.
+  */
+  function fill_(sheet, room, date, rows) {
+    var area = sheet.getRange(1, 1, 200, Math.min(sheet.getMaxColumns(), 52));
+    var shown = area.getDisplayValues();
+    var values = area.getValues();
+    var head = -1;
+    for (var h = 0; h < 58 && head < 0; h++) {
+      if (key_(shown[h][1]) === 'name of documents') head = h;
+    }
+    if (head < 0) throw new Error('"Name of documents" was not found in column B.');
+
+    var at = {};
+    var last = head + 1;
+    for (var r = head + 2; r < shown.length; r++) {
+      var name = key_(shown[r][1]);
+      if (name) {
+        at[name] = r;
+        last = r;
+      }
+    }
+
+    var parts = date.split('-').map(Number);
+    var wanted = parts[1] + '-' + parts[2];
+    var column = -1;
+    var c;
+    for (c = 2; c < shown[0].length && column < 0; c++) {
+      if (shown[head][c].trim() === room && day_(values[head + 1][c], shown[head + 1][c]) === wanted) column = c;
+    }
+    for (c = 2; c < shown[0].length && column < 0; c++) {
+      if (!shown[head][c].trim() && !shown[head + 1][c].trim()) column = c;
+    }
+    if (column < 0) throw new Error('There is no empty column left in the sheet.');
+
+    // A form the sheet does not have yet gets a new row under the last one.
+    rows.forEach(function (row) {
+      if (at[key_(row.name)] !== undefined) return;
+      var number = Number(shown[last][0]);
+      last++;
+      at[key_(row.name)] = last;
+      sheet.getRange(last, 1, 1, shown[0].length).copyTo(sheet.getRange(last + 1, 1, 1, shown[0].length), { formatOnly: true });
+      sheet.getRange(last + 1, 2).setValue(row.name);
+      if (number) {
+        sheet.getRange(last + 1, 1).setValue(number + 1);
+        shown[last][0] = String(number + 1);
+      }
+    });
+
+    if (!shown[head][column].trim()) {
+      sheet.getRange(head + 1, column + 1).setValue(/^\d+$/.test(room) ? Number(room) : room);
+      // Noon, so that a time zone difference cannot move it to another day.
+      sheet.getRange(head + 2, column + 1).setValue(new Date(parts[0], parts[1] - 1, parts[2], 12)).setNumberFormat('d-mmm');
+    }
+
+    var marks = {};
+    Object.keys(at).forEach(function (name) {
+      if (!String(shown[at[name]][column] || '').trim()) marks[at[name]] = 'na';
+    });
+    rows.forEach(function (row) {
+      var line = at[key_(row.name)];
+      if (!(row.keep && String(shown[line][column] || '').trim())) marks[line] = row.status;
+    });
+    Object.keys(marks).forEach(function (line) {
+      var cell = CELLS[marks[line]];
+      sheet.getRange(Number(line) + 1, column + 1).setValue(cell[0]).setBackground(cell[1]).setHorizontalAlignment('center');
+    });
   }
 
   /** Everything still waiting to be written into the WPS sheet. */
