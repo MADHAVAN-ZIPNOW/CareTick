@@ -60,6 +60,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _onSending(Object text) async {
     await store.reload();
     if (mounted) setState(() => _sending = '$text');
+    await _tell();
+  }
+
+  /// Says once that a patient was already in the sheet.
+  Future<void> _tell() async {
+    final notice = store.notice;
+    if (notice.isEmpty || !mounted) return;
+    await store.setNotice('');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Already in the sheet'),
+        content: Text(notice),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Carries on with anything left from last time.
@@ -77,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (waiting) _sending = 'Not sent yet. Tap Retry.';
     }
     if (mounted) setState(() {});
+    await _tell();
   }
 
   Future<void> _lookForUpdate() async {

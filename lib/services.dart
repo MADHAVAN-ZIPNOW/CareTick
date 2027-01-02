@@ -20,6 +20,11 @@ class Store {
   /// Picks up what the background sending has written.
   Future<void> reload() => _prefs.reload();
 
+  /// Something to tell the user the next time they look at the app.
+  String get notice => _prefs.getString('notice') ?? '';
+
+  Future<void> setNotice(String text) => _prefs.setString('notice', text);
+
   static Future<Store> open() async =>
       Store._(await SharedPreferences.getInstance());
 
@@ -294,7 +299,10 @@ class SheetApi {
   /// Sends the marks to the sheet. [changed] are the forms photographed or set
   /// by hand this time. The others only fill cells that are still empty, so
   /// what is already in the sheet is not touched.
-  Future<void> save(SheetEntry entry, {Set<String>? changed}) async {
+  ///
+  /// Returns what the user should be told: that this patient was already in the
+  /// sheet. Empty when it is a new column.
+  Future<String> save(SheetEntry entry, {Set<String>? changed}) async {
     final date = entry.date.toIso8601String().substring(0, 10);
     final rows = <String, Map<String, dynamic>>{
       for (var i = 0; i < entry.names.length; i++)
@@ -325,12 +333,22 @@ class SheetApi {
         }
       }
     }
-    await _post({
+    final reply = await _post({
       'action': 'write',
       'room': entry.room,
+      'patient': entry.patient,
       'date': date,
       'rows': rows.values.toList(),
     });
+    if (reply['existed'] != true) return '';
+    final who = [
+      if (entry.patient.isNotEmpty) entry.patient,
+      if (entry.room != entry.patient) 'Room ${entry.room}',
+    ].join(', ');
+    final count = reply['changed'] ?? 0;
+    return '$who is already in the sheet (column ${reply['column']}). '
+        'No second copy was made. '
+        '${count == 0 ? 'Nothing had changed.' : 'Marks updated: $count.'}';
   }
 
   /// Asks the chat, sending the saved entries and the last few turns.

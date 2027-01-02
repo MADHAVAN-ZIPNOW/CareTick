@@ -192,8 +192,12 @@ Future<SheetEntry> _send(Store store, SheetApi api, SheetEntry fresh) async {
     patient: fresh.patient,
     date: previous != null && !admission ? previous.date : fresh.date,
   );
-  await api.save(entry, changed: {for (final p in fresh.pages) p.form});
+  final notice = await api.save(
+    entry,
+    changed: {for (final p in fresh.pages) p.form},
+  );
   await store.reload();
+  if (notice.isNotEmpty) await store.setNotice(notice);
   await store.addNewForms(entry.extra.keys);
   await store.addHistory(entry, replacing: previous);
   return entry;

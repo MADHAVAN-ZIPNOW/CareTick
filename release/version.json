@@ -1,6 +1,6 @@
 {
-    "version":  "1.9.1",
+    "version":  "1.10.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "75f22c94d7a7bca7624dc0197d3ddea34edf9217e78fee4d16dce69616b0bd85",
-    "notes":  "Fixed: the camera now shows the page while you take photos."
+    "sha256":  "8e8701d7dfa228e67565291e42b87110ecbe467a5091ce0ba87fbd16acfed727",
+    "notes":  "A patient already in the sheet is updated, not doubled, and you are told. Pages are read more carefully."
 }

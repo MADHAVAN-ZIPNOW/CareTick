@@ -153,10 +153,11 @@
       }
     });
     if (link_()) {
+      var result;
       locked_(function () {
-        fill_(sheet_(), room, body.date, rows);
+        result = fill_(sheet_(), room, body.date, rows, String(body.patient || '').trim());
       });
-      return { ok: true };
+      return result;
     }
     var key = 'entry ' + body.date + ' ' + room;
     var entry = { key: key, stamp: Utilities.getUuid(), room: room, date: body.date, rows: rows };
@@ -186,12 +187,21 @@
     return found ? MONTHS.indexOf(found[2].toLowerCase()) + 1 + '-' + Number(found[1]) : '';
   }
 
+  /** The words of a patient's name that tell one person from another. */
+  function words_(name) {
+    return String(name).toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(function (word) {
+      return word.length > 2 && ['mrs', 'miss', 'baby', 'master', 'smt', 'shri'].indexOf(word) < 0;
+    });
+  }
+
   /**
-  * Writes one patient file into its column: the one with this room and date, else
-  * the first empty one. A form that was not photographed never replaces what a
+  * Writes one patient file into its column, so that one person is never in the
+  * sheet twice: the column of this person in this room, else of this room on this
+  * date, else the first empty one. The patient's name is kept as a note on the
+  * room heading. A form that was not photographed never replaces what a
   * cell already holds.
   */
-  function fill_(sheet, room, date, rows) {
+  function fill_(sheet, room, date, rows, patient) {
     var area = sheet.getRange(1, 1, 200, Math.min(sheet.getMaxColumns(), 52));
     var shown = area.getDisplayValues();
     var values = area.getValues();
@@ -215,9 +225,23 @@
     var wanted = parts[1] + '-' + parts[2];
     var column = -1;
     var c;
+    var notes = area.getNotes()[head];
+    var names = words_(patient);
+    var sameDay = -1;
     for (c = 2; c < shown[0].length && column < 0; c++) {
-      if (shown[head][c].trim() === room && day_(values[head + 1][c], shown[head + 1][c]) === wanted) column = c;
+      var heading = shown[head][c].trim();
+      if (!heading) continue;
+      var others = words_(notes[c]);
+      var samePerson = names.some(function (word) {
+        return others.indexOf(word) >= 0;
+      });
+      var today = day_(values[head + 1][c], shown[head + 1][c]) === wanted;
+      if (samePerson && (heading === room || today)) column = c;
+      // Another name in the same room is another person.
+      else if (sameDay < 0 && today && heading === room && (!names.length || !others.length)) sameDay = c;
     }
+    if (column < 0) column = sameDay;
+    var existed = column >= 0;
     for (c = 2; c < shown[0].length && column < 0; c++) {
       if (!shown[head][c].trim() && !shown[head + 1][c].trim()) column = c;
     }
@@ -243,7 +267,10 @@
       sheet.getRange(head + 2, column + 1).setValue(new Date(parts[0], parts[1] - 1, parts[2], 12)).setNumberFormat('d-mmm');
     }
 
+    if (patient && !notes[column]) sheet.getRange(head + 1, column + 1).setNote(patient);
+
     var marks = {};
+    var changed = 0;
     Object.keys(at).forEach(function (name) {
       if (!String(shown[at[name]][column] || '').trim()) marks[at[name]] = 'na';
     });
@@ -253,8 +280,14 @@
     });
     Object.keys(marks).forEach(function (line) {
       var cell = CELLS[marks[line]];
-      sheet.getRange(Number(line) + 1, column + 1).setValue(cell[0]).setBackground(cell[1]).setHorizontalAlignment('center');
+      var target = sheet.getRange(Number(line) + 1, column + 1);
+      // Only a cell that really changes is written.
+      if (String(shown[line][column] || '').trim() === cell[0] && target.getBackground() === cell[1]) return;
+      target.setValue(cell[0]).setBackground(cell[1]).setHorizontalAlignment('center');
+      changed++;
     });
+    var letter = column < 26 ? '' : 'A';
+    return { ok: true, existed: existed, column: letter + String.fromCharCode(65 + (column % 26)), changed: changed };
   }
 
   /** Everything still waiting to be written into the WPS sheet. */

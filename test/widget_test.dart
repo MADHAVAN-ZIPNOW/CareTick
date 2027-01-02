@@ -689,4 +689,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  test('a patient already in the sheet is reported, not doubled', () async {
+    SharedPreferences.setMockInitialValues({
+      'sheetUrl': 'https://example.com/exec',
+      'accessCode': 'code',
+    });
+    final store = await Store.open();
+    var existed = true;
+    String? patient;
+    final api = SheetApi(
+      store,
+      client: MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['action'] != 'write') {
+          return http.Response(jsonEncode({'ok': true, 'entries': []}), 200);
+        }
+        patient = body['patient'] as String;
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'existed': existed,
+            'column': 'H',
+            'changed': 2,
+          }),
+          200,
+        );
+      }),
+    );
+    final entry = SheetEntry.fromPages(const [
+      FormPage(form: 'Admission Form', path: 'a', room: '202', patient: 'Asha'),
+    ]);
+    expect(
+      await api.save(entry),
+      'Asha, Room 202 is already in the sheet (column H). '
+      'No second copy was made. Marks updated: 2.',
+    );
+    expect(patient, 'Asha');
+    existed = false;
+    expect(await api.save(entry), '');
+  });
 }
