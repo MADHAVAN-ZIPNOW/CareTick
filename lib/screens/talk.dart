@@ -92,12 +92,13 @@ class _TalkScreenState extends State<TalkScreen> {
           _reply = answer;
         });
         var talkedOver = false;
-        await _voice.watch(() {
+        // The microphone starts alongside, so the answer is not kept waiting.
+        final watching = _voice.watch(() {
           talkedOver = true;
           _voice.stop();
         });
-        if (old()) return;
         await _voice.speak(answer);
+        await watching;
         await _voice.unwatch();
         if (talkedOver && !old()) await _goAhead();
         // No voice on this phone: stop and say why, with the answer.

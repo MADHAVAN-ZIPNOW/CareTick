@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,9 +23,7 @@ Future<void> showPages(
         for (var i = 0; i < pages.length; i++)
           PhotoScreen(
             path: pages[i].path,
-            title: pages.length == 1
-                ? name
-                : '$name ${i + 1}/${pages.length}',
+            title: pages.length == 1 ? name : '$name ${i + 1}/${pages.length}',
           ),
       ],
     ),
@@ -32,13 +31,71 @@ Future<void> showPages(
 );
 
 /// A patient's saved forms: the ones photographed, under their names.
-class FormsScreen extends StatelessWidget {
+class FormsScreen extends StatefulWidget {
   const FormsScreen({super.key, required this.entry, this.store});
 
   /// When given, the marks can be corrected from here.
   final Store? store;
 
   final SheetEntry entry;
+
+  @override
+  State<FormsScreen> createState() => _FormsScreenState();
+}
+
+class _FormsScreenState extends State<FormsScreen> {
+  Store? get store => widget.store;
+  SheetEntry get entry => widget.entry;
+
+  /// Changes one mark on the spot, here and in the sheet.
+  Future<void> _change(int i) async {
+    final name = entry.names[i];
+    final mark = await showModalBottomSheet<Mark>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              name,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            for (final m in Mark.values.where((m) => m != Mark.unclear))
+              ListTile(
+                dense: true,
+                leading: MarkChip(m),
+                title: Text(m.label),
+                onTap: () => Navigator.pop(context, m),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (mark == null || mark == entry.markAt(i) || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => entry.setMark(i, mark));
+    final saved = store!;
+    await saved.updateHistory(entry);
+    if (entry.sample) return;
+    await saved.addToOutbox(entry, {name});
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Saved. Updating the sheet…')),
+    );
+    unawaited(
+      sendEdits(saved, SheetApi(saved)).catchError((Object _) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Saved on the phone. The sheet will be updated later.',
+            ),
+          ),
+        );
+      }),
+    );
+  }
 
   static const _rowHeight = 156.0;
 
@@ -82,8 +139,9 @@ class FormsScreen extends StatelessWidget {
                       child: Center(
                         child: Image.file(
                           File(entry.photoPath!),
-                          errorBuilder: (_, _, _) =>
-                              const Text('The photo is no longer on the phone.'),
+                          errorBuilder: (_, _, _) => const Text(
+                            'The photo is no longer on the phone.',
+                          ),
                         ),
                       ),
                     )
@@ -145,7 +203,24 @@ class FormsScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  MarkChip(entry.markAt(i)),
+                  if (store == null)
+                    MarkChip(entry.markAt(i))
+                  else
+                    // Tap the mark to change it.
+                    InkWell(
+                      onTap: () => _change(i),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MarkChip(entry.markAt(i)),
+                          const Icon(
+                            Icons.arrow_drop_down,
+                            color: AppColors.muted,
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 6),

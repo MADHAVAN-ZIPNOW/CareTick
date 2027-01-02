@@ -148,6 +148,20 @@ class Store {
 
   /// Newest first. [replacing] is the older save of the same file, which is
   /// dropped so that a patient is not listed twice.
+  /// Rewrites one saved entry where it is in the list, or removes it.
+  Future<void> _rewrite(SheetEntry entry, String? replacement) {
+    final id = entry.savedAt.toIso8601String();
+    return _prefs.setStringList('history', [
+      for (final s in _prefs.getStringList('history') ?? const <String>[])
+        if ((jsonDecode(s) as Map)['savedAt'] != id) s else ?replacement,
+    ]);
+  }
+
+  Future<void> updateHistory(SheetEntry entry) =>
+      _rewrite(entry, jsonEncode(entry.toJson()));
+
+  Future<void> deleteHistory(SheetEntry entry) => _rewrite(entry, null);
+
   Future<void> addHistory(SheetEntry entry, {SheetEntry? replacing}) {
     final gone = replacing?.savedAt.toIso8601String();
     return _prefs.setStringList('history', [

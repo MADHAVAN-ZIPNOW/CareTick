@@ -1,6 +1,6 @@
 {
-    "version":  "1.12.0",
+    "version":  "1.13.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "f89e720ad3c53110e5df6361ea331d47d1139d0042b21c19f5f4f1851d5a9cd5",
-    "notes":  "Faster voice in live talk, talk over it to stop, keeps listening, voice chooser, microphone language button, New chat at the bottom."
+    "sha256":  "0f5b487f9c3d633bec9d9544aa6bb284f8d18e536235464a2b7c448eb1507f13",
+    "notes":  "Voice starts sooner, tap a mark to change it, and delete from History."
 }

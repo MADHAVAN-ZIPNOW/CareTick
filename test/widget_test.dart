@@ -920,7 +920,7 @@ void main() {
     );
   });
 
-  test('a woman reads English, and Tamil gets the online voice', () {
+  test('a woman reads English, and the stored voice is used', () {
     const voices = [
       (name: 'en-us-x-iom-local', online: false),
       (name: 'en-us-x-sfg-network', online: true),
@@ -932,8 +932,43 @@ void main() {
         (name: 'ta-in-x-tac-local', online: false),
         (name: 'ta-in-x-tac-network', online: true),
       ], true),
-      'ta-in-x-tac-network',
+      'ta-in-x-tac-local',
     );
     expect(sentences('Hi there. How are you? சரி.'), hasLength(3));
+  });
+
+  testWidgets('a history entry can be changed and deleted', (tester) async {
+    usePhone(tester, const Size(360, 720));
+    SharedPreferences.setMockInitialValues({
+      'name': 'Priya',
+      'email': 'priya@example.com',
+      'signedIn': true,
+    });
+    final store = await Store.open();
+    await store.addHistory(
+      SheetEntry.fromPages(const [
+        FormPage(form: 'Admission Form', path: 'a', patient: 'Asha'),
+      ]),
+    );
+    await tester.pumpWidget(MaterialApp(home: HomeScreen(store: store)));
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.arrow_drop_down));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(Mark.doctorSign.label));
+    await tester.pumpAndSettle();
+    expect(store.history.single.marks.first, Mark.doctorSign);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Share or delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(store.history, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 }

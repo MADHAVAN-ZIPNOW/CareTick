@@ -48,16 +48,16 @@ String _code(bool tamil) => tamil ? 'ta-IN' : 'en-US';
 /// Google's American women's voices, best first.
 const _women = ['en-us-x-sfg', 'en-us-x-tpf', 'en-us-x-tpc'];
 
-/// The voice used until the user picks one. English favours a woman's voice
-/// kept on the phone, which starts at once. The stored Tamil voices sound
-/// poor, so Tamil favours an online one.
+/// The voice used until the user picks one: one kept on the phone, and for
+/// English a woman's.
 String? defaultVoice(List<VoiceChoice> voices, bool tamil) {
   if (voices.isEmpty) return null;
   int rank(VoiceChoice v) {
     final woman = tamil
         ? 0
         : _women.indexWhere((w) => v.name.toLowerCase().startsWith(w));
-    return (woman < 0 ? 10 : woman) * 2 + (v.online == tamil ? 0 : 1);
+    // A stored voice starts at once; an online one keeps the user waiting.
+    return (v.online ? 100 : 0) + (woman < 0 ? 10 : woman);
   }
 
   return ([...voices]..sort((a, b) => rank(a).compareTo(rank(b)))).first.name;
@@ -114,6 +114,10 @@ class DeviceVoice implements Voice {
 
   /// Goes up on every stop, so an old reading does not carry on.
   var _reading = 0;
+
+  /// The language and voice the engine is set to, so it is not set again.
+  String _set = '';
+  Future<void>? _watching;
 
   /// True while sound is coming out of the speaker.
   var _sounding = false;
@@ -245,21 +249,25 @@ class DeviceVoice implements Voice {
     problem = null;
     await _prepare();
     final language = _code(tamil);
-    if (await _tts.isLanguageAvailable(language) != true) {
-      problem =
-          'This phone has no ${tamil ? 'Tamil' : 'English'} voice. Add it in '
-          'the phone settings under Text-to-speech.';
-      return;
-    }
-    await _tts.setLanguage(language);
     final prefs = await SharedPreferences.getInstance();
     final available = await voices(tamil);
     final saved = prefs.getString('voice_$language');
     final name = available.any((v) => v.name == saved)
         ? saved
         : defaultVoice(available, tamil);
-    if (name != null) {
-      await _tts.setVoice({'name': name, 'locale': language});
+    // Changing the voice takes time, so it is done only when it differs.
+    if (_set != '$language $name') {
+      if (await _tts.isLanguageAvailable(language) != true) {
+        problem =
+            'This phone has no ${tamil ? 'Tamil' : 'English'} voice. Add it in '
+            'the phone settings under Text-to-speech.';
+        return;
+      }
+      await _tts.setLanguage(language);
+      if (name != null) {
+        await _tts.setVoice({'name': name, 'locale': language});
+      }
+      _set = '$language $name';
     }
     for (final sentence in sentences(text)) {
       if (reading != _reading) break;
@@ -269,8 +277,10 @@ class DeviceVoice implements Voice {
   }
 
   @override
-  Future<void> watch(void Function() onSpeech) async {
-    await unwatch();
+  Future<void> watch(void Function() onSpeech) => _watching = _watch(onSpeech);
+
+  Future<void> _watch(void Function() onSpeech) async {
+    await _stopMic();
     try {
       final recorder = _recorder ??= AudioRecorder();
       if (!await recorder.hasPermission()) return;
@@ -305,6 +315,13 @@ class DeviceVoice implements Voice {
 
   @override
   Future<void> unwatch() async {
+    // The microphone may still be starting.
+    await _watching;
+    _watching = null;
+    await _stopMic();
+  }
+
+  Future<void> _stopMic() async {
     final mic = _mic;
     _mic = null;
     if (mic == null) return;

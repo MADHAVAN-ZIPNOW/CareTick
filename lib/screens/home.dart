@@ -183,15 +183,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // Fades between Scan, Chat and History.
             Expanded(
               child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: KeyedSubtree(
-            key: ValueKey((_page, _chat)),
-            child: _page == 0
-                ? _scanPage()
-                : _page == 1
-                ? ChatPage(store: store)
-                : _HistoryPage(entries: store.history, store: store),
-          ),
+                duration: const Duration(milliseconds: 220),
+                child: KeyedSubtree(
+                  key: ValueKey((_page, _chat)),
+                  child: _page == 0
+                      ? _scanPage()
+                      : _page == 1
+                      ? ChatPage(store: store)
+                      : _HistoryPage(entries: store.history, store: store),
+                ),
               ),
             ),
           ],
@@ -337,6 +337,32 @@ class _HistoryPageState extends State<_HistoryPage> {
     ),
   );
 
+  Future<void> _delete(SheetEntry e) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete from history?'),
+        content: Text(
+          '${e.patient.isEmpty ? 'Room ${e.room}' : e.patient}\n\n'
+          'It is removed from this phone. The sheet is not changed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete', style: TextStyle(color: AppColors.red)),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    await widget.store.deleteHistory(e);
+    if (mounted) setState(() {});
+  }
+
   Widget _tile(SheetEntry e) {
     final colors = Theme.of(context).colorScheme;
     return SizedBox(
@@ -350,11 +376,14 @@ class _HistoryPageState extends State<_HistoryPage> {
           borderRadius: BorderRadius.circular(16),
         ),
         child: InkWell(
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => FormsScreen(entry: e, store: widget.store),
-            ),
-          ),
+          onTap: () async {
+            await Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => FormsScreen(entry: e, store: widget.store),
+              ),
+            );
+            if (mounted) setState(() {});
+          },
           child: Padding(
             padding: const EdgeInsets.only(left: 12),
             child: Row(
@@ -419,10 +448,14 @@ class _HistoryPageState extends State<_HistoryPage> {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Share as ZIP',
-                  icon: const Icon(Icons.share_outlined),
-                  onPressed: () => shareEntry(context, e),
+                PopupMenuButton<String>(
+                  tooltip: 'Share or delete',
+                  onSelected: (choice) =>
+                      choice == 'delete' ? _delete(e) : shareEntry(context, e),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(value: 'share', child: Text('Share as ZIP')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
                 ),
               ],
             ),
@@ -434,7 +467,8 @@ class _HistoryPageState extends State<_HistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = widget.entries;
+    // Read afresh, as an entry may have been changed or deleted.
+    final entries = widget.store.history;
     if (entries.isEmpty) {
       return const Center(
         child: Text(
