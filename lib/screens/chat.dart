@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models.dart';
 import '../services.dart';
@@ -28,9 +29,12 @@ class _ChatPageState extends State<ChatPage> {
   String? _error;
   bool _listening = false;
 
+  /// The answer being read aloud.
+  ChatTurn? _speaking;
+
   @override
   void dispose() {
-    if (_listening) _voice.stop();
+    if (_listening || _speaking != null) _voice.stop();
     _input.dispose();
     super.dispose();
   }
@@ -69,6 +73,59 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  Future<void> _copy(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Copied.')));
+  }
+
+  /// Puts an earlier question back in the box, to change and send again.
+  void _edit(String question) {
+    _input.value = TextEditingValue(
+      text: question,
+      selection: TextSelection.collapsed(offset: question.length),
+    );
+  }
+
+  /// Reads an answer aloud; a second tap stops it.
+  Future<void> _read(ChatTurn turn) async {
+    final stop = identical(_speaking, turn);
+    if (_speaking != null) await _voice.stop();
+    if (!mounted) return;
+    setState(() => _speaking = stop ? null : turn);
+    if (stop) return;
+    try {
+      await _voice.speak(turn.answer);
+      if (mounted) setState(() => _error = _voice.problem);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not read it aloud.');
+    }
+    if (mounted && identical(_speaking, turn)) {
+      setState(() => _speaking = null);
+    }
+  }
+
+  /// The small buttons under a message.
+  Widget _tools(Alignment side, List<(IconData, String, VoidCallback)> tools) =>
+      Align(
+        alignment: side,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (icon, tip, tap) in tools)
+              IconButton(
+                tooltip: tip,
+                onPressed: tap,
+                visualDensity: VisualDensity.compact,
+                color: AppColors.muted,
+                iconSize: 18,
+                icon: Icon(icon),
+              ),
+          ],
+        ),
+      );
+
   /// Voice typing: what is said appears in the box, to check and send.
   Future<void> _dictate() async {
     if (_listening) return _voice.finish();
@@ -100,7 +157,7 @@ class _ChatPageState extends State<ChatPage> {
     Widget bubble(String text, Color color, Alignment side) => Align(
       alignment: side,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: const EdgeInsets.only(bottom: 2),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: color,
@@ -122,11 +179,21 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
         bubble(turn.question, colors.primaryContainer, Alignment.centerRight),
+        _tools(Alignment.centerRight, [
+          (Icons.copy_rounded, 'Copy question', () => _copy(turn.question)),
+          (Icons.edit_outlined, 'Edit question', () => _edit(turn.question)),
+        ]),
         bubble(
           turn.answer,
           colors.surfaceContainerHighest,
           Alignment.centerLeft,
         ),
+        _tools(Alignment.centerLeft, [
+          (Icons.copy_rounded, 'Copy answer', () => _copy(turn.answer)),
+          identical(_speaking, turn)
+              ? (Icons.stop_circle_outlined, 'Stop reading', () => _read(turn))
+              : (Icons.volume_up_outlined, 'Read aloud', () => _read(turn)),
+        ]),
       ],
     );
   }
@@ -197,7 +264,7 @@ class _ChatPageState extends State<ChatPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Hi ${widget.store.firstName}!',
+                greeting(widget.store.firstName),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 24,

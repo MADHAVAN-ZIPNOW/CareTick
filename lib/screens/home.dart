@@ -6,6 +6,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import '../background.dart';
 import '../jobs.dart';
 import '../models.dart';
+import '../chat_pdf.dart';
 import '../services.dart';
 import '../share.dart';
 import '../theme.dart';
@@ -138,6 +139,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          if (_page == 1)
+            IconButton(
+              tooltip: 'Share this chat as PDF',
+              onPressed: () => shareChat(context, store.chat),
+              icon: const Icon(Icons.ios_share),
+            ),
           IconButton(
             tooltip: 'Settings',
             onPressed: () => _open(SettingsScreen(store: store)),
@@ -215,7 +222,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Hello, ${store.name}',
+            greeting(store.name),
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),

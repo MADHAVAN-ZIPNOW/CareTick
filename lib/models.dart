@@ -481,3 +481,18 @@ String uploadedAt(DateTime d) {
   return '${shortDate(d)}-${d.year}, $hour:${two(d.minute)}:${two(d.second)} '
       '${d.hour < 12 ? 'AM' : 'PM'}';
 }
+
+/// A cheerful hello that changes with the time of day.
+String greeting(String name, [DateTime? now]) {
+  final hour = (now ?? DateTime.now()).hour;
+  final words = hour >= 5 && hour < 9
+      ? '🌅 Rise and shine,'
+      : hour >= 9 && hour < 12
+      ? '☀️ Good morning, superstar'
+      : hour >= 12 && hour < 17
+      ? '🌤️ Keep glowing,'
+      : hour >= 17 && hour < 21
+      ? '🌇 Lovely evening,'
+      : '🌙 Night hero';
+  return '$words $name';
+}

@@ -85,6 +85,9 @@ ThemeData appTheme([Brightness brightness = Brightness.light]) {
 
 /// The CareTick logo: a smart camera lens with a spark.
 /// Keep it the same as logo.svg and the Android icon.
+/// The logo drawn straight onto a canvas, for the PDF.
+void paintLogo(Canvas canvas, Size size) => _LogoPainter().paint(canvas, size);
+
 class Logo extends StatelessWidget {
   const Logo({super.key, this.size = 72});
 

@@ -162,7 +162,7 @@ class _TalkScreenState extends State<TalkScreen> {
                     ),
                     Expanded(
                       child: Text(
-                        'Hi ${widget.store.firstName}',
+                        greeting(widget.store.firstName),
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),

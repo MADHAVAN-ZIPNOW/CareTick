@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:caretick/chat_pdf.dart';
 import 'package:caretick/main.dart';
 import 'package:caretick/models.dart';
 import 'package:caretick/screens/camera.dart';
@@ -405,7 +406,7 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('Hi Priya'), findsOneWidget);
+      expect(find.text(greeting('Priya')), findsOneWidget);
       expect(voice.spoken, ['Two, Priya.']);
       expect(store.chat.single.answer, 'Two, Priya.');
       expect(find.text('Tap to talk'), findsOneWidget);
@@ -855,7 +856,37 @@ void main() {
       expect(box.controller!.text, isEmpty);
       expect(find.text('Two.'), findsOneWidget);
       expect(find.byTooltip('Live talk'), findsOneWidget);
+      await tester.tap(find.byTooltip('Edit question').first);
+      await frames(tester);
+      expect(box.controller!.text, isNotEmpty);
+      expect(find.byTooltip('Copy answer'), findsWidgets);
+      expect(find.byTooltip('Read aloud'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('a chat becomes a PDF, over as many pages as it needs', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final pages = await drawChatPages([
+        ChatTurn('What is a partograph?', 'A chart of labour. ' * 500),
+        const ChatTurn('தமிழில் சொல்லு', 'சரி, சொல்கிறேன்.'),
+      ]);
+      expect(pages.length, greaterThan(1));
+      final bytes = await pdfOf(pages);
+      expect(String.fromCharCodes(bytes.take(8)), '%PDF-1.4');
+      expect(String.fromCharCodes(bytes.skip(bytes.length - 6)), '%%EOF\n');
+    });
+  });
+
+  test('the greeting follows the clock', () {
+    String at(int hour) => greeting('Priya', DateTime(2027, 1, 2, hour));
+    expect(at(6), contains('Rise and shine, Priya'));
+    expect(at(10), contains('superstar Priya'));
+    expect(at(14), contains('Keep glowing, Priya'));
+    expect(at(19), contains('Lovely evening, Priya'));
+    expect(at(23), contains('Night hero Priya'));
+    expect(at(2), contains('Night hero Priya'));
+  });
 }
