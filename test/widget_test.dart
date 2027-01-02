@@ -1005,4 +1005,30 @@ void main() {
     await removeUnusedPhotos(store, docs);
     expect(fresh.existsSync(), isFalse, reason: 'deleted from history');
   });
+
+  testWidgets('editing a saved file sends only what was changed', (
+    tester,
+  ) async {
+    usePhone(tester, const Size(360, 720));
+    SharedPreferences.setMockInitialValues({});
+    final store = await Store.open();
+    final entry = SheetEntry.fromPages(const [
+      FormPage(form: 'Admission Form', path: 'a', room: '202'),
+    ]);
+    await store.addHistory(entry);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReviewScreen(store: store, entry: store.history.single),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // The button is on the last page.
+    while (find.text('Save to sheet').evaluate().isEmpty) {
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Save to sheet'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(jsonDecode(store.outbox.single)['changed'], isEmpty);
+  });
 }

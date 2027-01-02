@@ -165,9 +165,14 @@ class _ReviewScreenState extends State<ReviewScreen> {
     await store.addNewForms(view.extra.keys);
     await store.addHistory(view, replacing: previous);
     if (!view.sample) {
+      // Correcting a saved file sends only what was changed by hand now, so a
+      // tick somebody made in the sheet is not overwritten by an old reading.
+      final saved = _history.any((e) => e.savedAt == entry.savedAt);
       await store.addToOutbox(
         view,
-        entry.pages.isEmpty
+        saved
+            ? {..._manual.keys}
+            : entry.pages.isEmpty
             ? null
             : {for (final p in entry.pages) p.form, ..._manual.keys},
       );

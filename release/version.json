@@ -1,6 +1,6 @@
 {
-    "version":  "1.14.0",
+    "version":  "1.14.1",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "3139ffbd95b74d6063e73e59ed6161af69f556be3345a1c7332f9f330be7c6dc",
-    "notes":  "Keeps one photo only: replaced and deleted photos are removed from the phone."
+    "sha256":  "e967533ef7f9ae6f8093d415ecb3256c5f235585ca413ab91f25a0456157ada5",
+    "notes":  "Editing a saved file no longer overwrites ticks made by hand in the sheet."
 }

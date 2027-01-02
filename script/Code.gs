@@ -271,12 +271,17 @@
 
     var marks = {};
     var changed = 0;
+    // What a cell holds for this patient. A column taken for the first time has
+    // no heading, so any mark already in it is a leftover and is written over.
+    var held = function (line) {
+      return existed ? String(shown[line][column] || '').trim() : '';
+    };
     Object.keys(at).forEach(function (name) {
-      if (!String(shown[at[name]][column] || '').trim()) marks[at[name]] = 'na';
+      if (!held(at[name])) marks[at[name]] = 'na';
     });
     rows.forEach(function (row) {
       var line = at[key_(row.name)];
-      if (!(row.keep && String(shown[line][column] || '').trim())) marks[line] = row.status;
+      if (!(row.keep && held(line))) marks[line] = row.status;
     });
     // The whole column is read and written once, which is far quicker than
     // one request for every cell.
