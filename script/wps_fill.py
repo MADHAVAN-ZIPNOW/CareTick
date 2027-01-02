@@ -1,7 +1,4 @@
 # CareTick: writes the checked marks into this WPS sheet. Click Run once and leave it running.
-# What WPS itself provides, noted before this script adds its own names.
-GIVEN = sorted(n for n in list(globals()) if not n.startswith("_"))
-
 import datetime
 import time
 
@@ -11,8 +8,12 @@ URL = "PASTE_YOUR_LINK_ENDING_IN_/exec"
 ACCESS_CODE = "PASTE_YOUR_ACCESS_CODE"
 SHEET = "PS1"
 
-# Two different crosses, so the colour rules can tell red from blue.
-MARKS = {"complete": "✓", "incomplete": "✗", "doctor_sign": "✘", "na": "N/A"}
+# WPS lets this script write only text, so the sheet's colour rules paint the
+# cells. The two crosses look alike but differ, so a rule can make one red
+# (incomplete) and the other blue (doctor sign missing).
+MARKS = {"complete": "✓", "incomplete": "✕", "doctor_sign": "×", "na": "N/A"}
+# Crosses written by an earlier version of this script.
+OLD_MARKS = {"✗": "✕", "✘": "×"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -76,53 +77,17 @@ def read():
     return [list(row) + [None] * (52 - len(row)) for row in grid]
 
 
-def rgb(red, green, blue):
-    return red + green * 256 + blue * 65536
-
-
-# The same colours the sheet already uses.
-COLOURS = {"✓": rgb(0, 255, 0), "✗": rgb(255, 0, 0),
-           "✘": rgb(51, 102, 255), "N/A": rgb(192, 192, 192)}
-
-
-def sheet_object():
-    """The sheet as an object that can be coloured, or None."""
-    for name in ("Application", "app", "wps"):
-        try:
-            found = eval(name)
-            try:
-                return found.Sheets(SHEET)
-            except Exception:
-                return found.Worksheets.Item(SHEET)
-        except Exception:
-            pass
-    return None
-
-
-def paint(column, first_row):
-    """Colours every mark in the column to match its symbol, replacing a wrong
-    colour. A hand-written "×" is left alone, as it may be red or blue."""
+def restyle(column, first_row):
+    """Replaces the old marks in this column with today's ones."""
     grid = read()
-    sheet = sheet_object()
-    try:
-        if sheet is None:
-            raise RuntimeError("no sheet object")
-        for r in range(first_row, ROWS):
-            colour = COLOURS.get(text(grid[r][column]))
-            if colour is None:
-                continue
-            inside = sheet.Range(f"{letter(column)}{r + 1}").Interior
-            inside.Color = colour
-            if int(inside.Color) != colour:
-                raise RuntimeError("the colour did not stay")
-        return True
-    except Exception as error:
-        print(f"Colours NOT set ({error}). Send this line: {GIVEN}")
-        return False
+    for r in range(first_row, ROWS):
+        mark = OLD_MARKS.get(text(grid[r][column]))
+        if mark:
+            write_xl([[mark]], f"{letter(column)}{r + 1}", sheet_name=SHEET)
 
 
-def repaint():
-    """Puts the colours right in columns written by CareTick earlier."""
+def restyle_earlier():
+    """Does the same for columns CareTick wrote before today."""
     grid = read()
     head = next((r for r in range(58) if key(grid[r][1]) == "name of documents"), None)
     if head is None:
@@ -130,8 +95,8 @@ def repaint():
     for column in range(2, 52):
         marks = {text(grid[r][column]) for r in range(head + 2, ROWS)}
         # Only CareTick writes these two crosses.
-        if marks & {"✗", "✘"} and not paint(column, head + 2):
-            return
+        if marks & {"✗", "✘"}:
+            restyle(column, head + 2)
 
 
 def fill(entry):
@@ -169,7 +134,7 @@ def fill(entry):
     # Only cells that really change are written. A form that was not sent, or
     # was sent only to "keep", never replaces what the cell already holds.
     old = {r: text(grid[r][column]) for r in rows.values()}
-    marks = {r: "N/A" for r in rows.values() if not old[r]}
+    marks = {r: MARKS["na"] for r in rows.values() if not old[r]}
     for m in entry["rows"]:
         r = rows[key(m["name"])]
         if not (m.get("keep") and old[r]):
@@ -187,7 +152,7 @@ def fill(entry):
     after = read()
     if any(text(after[r][column]) != mark for r, mark in marks.items()):
         raise RuntimeError(f"Column {col} does not show the marks. Please check it.")
-    paint(column, head + 2)
+    restyle(column, head + 2)
     return col, len(marks)
 
 
@@ -209,7 +174,7 @@ def run_once():
 WATCH_MINUTES = 60
 EVERY_SECONDS = 20
 
-repaint()
+restyle_earlier()
 if not run_once():
     print("Nothing new from CareTick.")
 end = time.time() + WATCH_MINUTES * 60
