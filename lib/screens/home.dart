@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
@@ -86,6 +88,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Carries on with anything left from last time.
   Future<void> _resume() async {
+    // Corrections not sent yet are tried again; they stay if this fails too.
+    unawaited(sendEdits(store, SheetApi(store)).catchError((Object _) {}));
     var waiting = false;
     try {
       await store.reload();
@@ -296,43 +300,126 @@ class _HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<_HistoryPage> {
-  static const _rowHeight = 96.0;
+  static const _rowHeight = 108.0;
+
+  /// The room number, or the patient's initials when there is no room.
+  String _badge(SheetEntry e) {
+    if (RegExp(r'^[0-9A-Za-z-]{1,4}$').hasMatch(e.room)) return e.room;
+    final words = [
+      for (final w in e.patient.split(RegExp(r'[\s.]+')))
+        if (w.isNotEmpty &&
+            !const ['mr', 'mrs', 'ms', 'baby'].contains(w.toLowerCase()))
+          w,
+    ];
+    if (words.isEmpty) return '?';
+    return words.take(2).map((w) => w.characters.first.toUpperCase()).join();
+  }
+
+  Widget _count(IconData icon, Color color, int value) => Padding(
+    padding: const EdgeInsets.only(right: 14),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 3),
+        Text(
+          '$value',
+          style: TextStyle(color: color, fontWeight: FontWeight.w700),
+        ),
+      ],
+    ),
+  );
 
   Widget _tile(SheetEntry e) {
     final colors = Theme.of(context).colorScheme;
     return SizedBox(
       height: _rowHeight,
-      child: ListTile(
-        isThreeLine: true,
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => FormsScreen(entry: e, store: widget.store)),
+      child: Card(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        elevation: 0,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(16),
         ),
-        leading: CircleAvatar(
-          backgroundColor: colors.primaryContainer,
-          child: Text(
-            e.room,
-            style: TextStyle(fontSize: 13, color: colors.onPrimaryContainer),
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => FormsScreen(entry: e, store: widget.store),
+            ),
           ),
-        ),
-        title: Text(
-          '${e.patient.isEmpty ? 'Name not read' : e.patient}'
-          '${e.sample ? ' · practice' : ''}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(
-          '${uploadedAt(e.savedAt)}\n'
-          '${e.count(Mark.complete)} done · '
-          '${e.count(Mark.incomplete)} incomplete · '
-          "${e.count(Mark.doctorSign)} dr sign",
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: IconButton(
-          tooltip: 'Share as ZIP',
-          icon: const Icon(Icons.share_outlined),
-          onPressed: () => shareEntry(context, e),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: colors.primaryContainer,
+                  child: Text(
+                    _badge(e),
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: colors.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  // Shrinks on a phone set to very large text.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${e.patient.isEmpty ? 'Name not read' : e.patient}'
+                          '${e.sample ? ' · practice' : ''}',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          uploadedAt(e.savedAt),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            _count(
+                              Icons.check_circle,
+                              AppColors.green,
+                              e.count(Mark.complete),
+                            ),
+                            _count(
+                              Icons.cancel,
+                              AppColors.red,
+                              e.count(Mark.incomplete),
+                            ),
+                            _count(
+                              Icons.draw,
+                              AppColors.blue,
+                              e.count(Mark.doctorSign),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Share as ZIP',
+                  icon: const Icon(Icons.share_outlined),
+                  onPressed: () => shareEntry(context, e),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -9,6 +9,7 @@ import 'package:caretick/screens/camera.dart';
 import 'package:caretick/screens/capture.dart';
 import 'package:caretick/screens/crop.dart';
 import 'package:caretick/screens/forms.dart';
+import 'package:caretick/screens/home.dart';
 import 'package:caretick/screens/profile.dart';
 import 'package:caretick/screens/review.dart';
 import 'package:caretick/screens/talk.dart';
@@ -728,5 +729,61 @@ void main() {
     expect(patient, 'Asha');
     existed = false;
     expect(await api.save(entry), '');
+  });
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('history lists patients in cards at $size', (tester) async {
+      usePhone(tester, size);
+      SharedPreferences.setMockInitialValues({
+        'name': 'Priya',
+        'email': 'priya@example.com',
+        'signedIn': true,
+      });
+      final store = await Store.open();
+      await store.addHistory(
+        SheetEntry.fromPages(const [
+          FormPage(form: 'Admission Form', path: 'a', patient: 'Mrs. Asha Devi'),
+        ]),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: HomeScreen(store: store)),
+      );
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mrs. Asha Devi'), findsWidgets);
+      expect(find.byType(Card), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  test('a correction waits on the phone until the sheet takes it', () async {
+    SharedPreferences.setMockInitialValues({
+      'sheetUrl': 'https://example.com/exec',
+      'accessCode': 'code',
+    });
+    final store = await Store.open();
+    var online = false;
+    final api = SheetApi(
+      store,
+      client: MockClient((request) async {
+        if (!online) throw const SocketException('offline');
+        return http.Response(
+          jsonEncode({'ok': true, 'entries': [], 'existed': true}),
+          200,
+        );
+      }),
+    );
+    await store.addToOutbox(
+      SheetEntry.fromPages(const [
+        FormPage(form: 'Admission Form', path: 'a', room: '202'),
+      ]),
+      null,
+    );
+    await expectLater(sendEdits(store, api), throwsA(isA<SheetException>()));
+    expect(store.outbox, hasLength(1));
+    online = true;
+    await sendEdits(store, api);
+    expect(store.outbox, isEmpty);
+    expect(store.directSheet, isTrue);
   });
 }

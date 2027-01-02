@@ -20,6 +20,25 @@ class Store {
   /// Picks up what the background sending has written.
   Future<void> reload() => _prefs.reload();
 
+  /// Corrections saved on the phone that have not reached the sheet yet.
+  List<String> get outbox => _prefs.getStringList('outbox') ?? const [];
+
+  Future<void> addToOutbox(SheetEntry entry, Set<String>? changed) =>
+      _prefs.setStringList('outbox', [
+        ...outbox,
+        jsonEncode({'entry': entry.toJson(), 'changed': changed?.toList()}),
+      ]);
+
+  Future<void> dropFromOutbox(String item) => _prefs.setStringList(
+    'outbox',
+    [for (final i in outbox) if (i != item) i],
+  );
+
+  /// True once the sheet has shown it is filled directly, with no script
+  /// collecting the marks later.
+  bool get directSheet => _prefs.getBool('directSheet') ?? false;
+  Future<void> setDirectSheet() => _prefs.setBool('directSheet', true);
+
   /// Something to tell the user the next time they look at the app.
   String get notice => _prefs.getString('notice') ?? '';
 
@@ -320,7 +339,9 @@ class SheetApi {
     };
     // A save still waiting for the WPS script is replaced by this one, so its
     // changes are carried along.
-    final waiting = (await _post({'action': 'pull'}))['entries'] as List?;
+    final waiting = store.directSheet
+        ? null
+        : (await _post({'action': 'pull'}))['entries'] as List?;
     for (final e in waiting ?? const []) {
       if (e is! Map || e['room'] != entry.room || e['date'] != date) continue;
       for (final row in e['rows'] as List? ?? const []) {
@@ -340,6 +361,7 @@ class SheetApi {
       'date': date,
       'rows': rows.values.toList(),
     });
+    if (reply.containsKey('existed')) await store.setDirectSheet();
     if (reply['existed'] != true) return '';
     final who = [
       if (entry.patient.isNotEmpty) entry.patient,
@@ -463,5 +485,27 @@ class SheetApi {
         'Could not reach the sheet. Check the internet and the link.',
       );
     }
+  }
+}
+
+Future<void>? _sendingEdits;
+
+/// Sends the corrections waiting on the phone, oldest first. Throws a
+/// [SheetException] if one cannot be sent; it stays for the next try.
+Future<void> sendEdits(Store store, SheetApi api) =>
+    _sendingEdits ??= _sendEdits(store, api).whenComplete(() {
+      _sendingEdits = null;
+    });
+
+Future<void> _sendEdits(Store store, SheetApi api) async {
+  while (store.outbox.isNotEmpty) {
+    final item = store.outbox.first;
+    final json = jsonDecode(item) as Map<String, dynamic>;
+    final changed = json['changed'] as List?;
+    await api.save(
+      SheetEntry.fromJson(json['entry'] as Map<String, dynamic>),
+      changed: changed == null ? null : {for (final c in changed) '$c'},
+    );
+    await store.dropFromOutbox(item);
   }
 }

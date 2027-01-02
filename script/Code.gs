@@ -278,14 +278,22 @@
       var line = at[key_(row.name)];
       if (!(row.keep && String(shown[line][column] || '').trim())) marks[line] = row.status;
     });
+    // The whole column is read and written once, which is far quicker than
+    // one request for every cell.
+    var first = head + 2;
+    var cells = sheet.getRange(first + 1, column + 1, last - first + 1, 1);
+    var texts = cells.getValues();
+    var colours = cells.getBackgrounds();
     Object.keys(marks).forEach(function (line) {
       var cell = CELLS[marks[line]];
-      var target = sheet.getRange(Number(line) + 1, column + 1);
-      // Only a cell that really changes is written.
-      if (String(shown[line][column] || '').trim() === cell[0] && target.getBackground() === cell[1]) return;
-      target.setValue(cell[0]).setBackground(cell[1]).setHorizontalAlignment('center');
+      var i = Number(line) - first;
+      // Only a cell that really changes is counted.
+      if (String(shown[line][column] || '').trim() === cell[0] && colours[i][0] === cell[1]) return;
+      texts[i][0] = cell[0];
+      colours[i][0] = cell[1];
       changed++;
     });
+    if (changed) cells.setValues(texts).setBackgrounds(colours).setHorizontalAlignment('center');
     var letter = column < 26 ? '' : 'A';
     return { ok: true, existed: existed, column: letter + String.fromCharCode(65 + (column % 26)), changed: changed };
   }

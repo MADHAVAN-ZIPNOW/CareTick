@@ -1,6 +1,6 @@
 {
-    "version":  "1.10.0",
+    "version":  "1.10.1",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "8e8701d7dfa228e67565291e42b87110ecbe467a5091ce0ba87fbd16acfed727",
-    "notes":  "A patient already in the sheet is updated, not doubled, and you are told. Pages are read more carefully."
+    "sha256":  "cec0c28893d2b80c1a337f12b137808dcc1c64bfb217b0eada8c47b4cc764c18",
+    "notes":  "Faster saving after a correction, and a clearer History screen."
 }

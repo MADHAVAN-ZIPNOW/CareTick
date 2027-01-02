@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -159,31 +161,43 @@ class _ReviewScreenState extends State<ReviewScreen> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
-    try {
-      if (!view.sample) {
-        await SheetApi(widget.store).save(
-          view,
-          changed: entry.pages.isEmpty
-              ? null
-              : {for (final p in entry.pages) p.form, ..._manual.keys},
-        );
-      }
-      await widget.store.addNewForms(view.extra.keys);
-      await widget.store.addHistory(view, replacing: previous);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            view.sample
-                ? 'Practice entry kept on this phone. Nothing was sent to a sheet.'
-                : 'Saved to the sheet: room ${view.room}.',
+    final store = widget.store;
+    await store.addNewForms(view.extra.keys);
+    await store.addHistory(view, replacing: previous);
+    if (!view.sample) {
+      await store.addToOutbox(
+        view,
+        entry.pages.isEmpty
+            ? null
+            : {for (final p in entry.pages) p.form, ..._manual.keys},
+      );
+      // The screen does not wait for the sheet.
+      unawaited(
+        sendEdits(store, SheetApi(store)).then(
+          (_) => messenger.showSnackBar(
+            SnackBar(content: Text('Sheet updated: room ${view.room}.')),
+          ),
+          onError: (Object _) => messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Saved on the phone. The sheet will be updated when the '
+                'internet is back.',
+              ),
+            ),
           ),
         ),
       );
-      navigator.pop();
-    } on SheetException catch (e) {
-      _tell(e.message);
-      if (mounted) setState(() => _saving = false);
     }
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          view.sample
+              ? 'Practice entry kept on this phone. Nothing was sent to a sheet.'
+              : 'Saved. Updating the sheet…',
+        ),
+      ),
+    );
+    navigator.pop();
   }
 
   @override
