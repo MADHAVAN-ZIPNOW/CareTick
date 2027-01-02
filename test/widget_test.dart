@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:caretick/main.dart';
 import 'package:caretick/models.dart';
+import 'package:caretick/screens/camera.dart';
 import 'package:caretick/screens/capture.dart';
 import 'package:caretick/screens/crop.dart';
 import 'package:caretick/screens/forms.dart';
@@ -674,4 +675,18 @@ void main() {
     expect(Job.pending(root), isEmpty);
     expect(store.history, hasLength(1));
   });
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('the camera view keeps most of the screen at $size', (
+      tester,
+    ) async {
+      usePhone(tester, size);
+      await tester.pumpWidget(const MaterialApp(home: CameraScreen()));
+      await tester.pumpAndSettle();
+      final view = tester.getSize(find.byKey(const Key('view')));
+      expect(view.height, greaterThan(size.height * 0.6));
+      expect(find.text('Done'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

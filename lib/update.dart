@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 
 /// This build's version. publish.ps1 keeps it the same as pubspec.yaml.
-const appVersion = '1.9.0';
+const appVersion = '1.9.1';
 
 /// Where each new release is announced.
 const updateFeed =

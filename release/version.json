@@ -1,6 +1,6 @@
 {
-    "version":  "1.9.0",
+    "version":  "1.9.1",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "8e23aa310e21269784dc61b12ec06fc1b5160ac50bb9c97c6701b5a673d81781",
-    "notes":  "Tap Confirm and close the app. Reading and sending carry on in the background."
+    "sha256":  "75f22c94d7a7bca7624dc0197d3ddea34edf9217e78fee4d16dce69616b0bd85",
+    "notes":  "Fixed: the camera now shows the page while you take photos."
 }

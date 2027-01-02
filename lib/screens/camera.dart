@@ -120,6 +120,7 @@ class _CameraScreenState extends State<CameraScreen>
           ],
         ),
         body: Center(
+          key: const Key('view'),
           child: camera == null
               ? Text(
                   _error,
@@ -127,60 +128,62 @@ class _CameraScreenState extends State<CameraScreen>
                   style: const TextStyle(color: Colors.white),
                 )
               // A blink shows that the page was taken.
-              : Opacity(
-                  opacity: _busy ? 0.4 : 1,
-                  child: CameraPreview(camera),
-                ),
+              : Opacity(opacity: _busy ? 0.4 : 1, child: CameraPreview(camera)),
         ),
         bottomNavigationBar: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 90,
-                  height: 72,
-                  child: _photos.isEmpty
-                      ? null
-                      : Align(
-                          alignment: Alignment.centerLeft,
-                          child: Image.file(
-                            File(_photos.last),
-                            width: 54,
-                            height: 72,
-                            fit: BoxFit.cover,
-                            cacheWidth: 160,
+            // A fixed height, or the buttons would take the whole screen and
+            // hide the camera view.
+            child: SizedBox(
+              height: 80,
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 90,
+                    height: 72,
+                    child: _photos.isEmpty
+                        ? null
+                        : Align(
+                            alignment: Alignment.centerLeft,
+                            child: Image.file(
+                              File(_photos.last),
+                              width: 54,
+                              height: 72,
+                              fit: BoxFit.cover,
+                              cacheWidth: 160,
+                            ),
                           ),
-                        ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: GestureDetector(
-                      onTap: _take,
-                      child: Semantics(
-                        button: true,
-                        label: 'Take photo',
-                        child: Container(
-                          width: 76,
-                          height: 76,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _busy ? Colors.grey : Colors.white,
-                            border: Border.all(color: Colors.teal, width: 5),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: GestureDetector(
+                        onTap: _take,
+                        child: Semantics(
+                          button: true,
+                          label: 'Take photo',
+                          child: Container(
+                            width: 76,
+                            height: 76,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _busy ? Colors.grey : Colors.white,
+                              border: Border.all(color: Colors.teal, width: 5),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: 90,
-                  child: FilledButton(
-                    onPressed: _photos.isEmpty ? null : _done,
-                    child: const Text('Done'),
+                  SizedBox(
+                    width: 90,
+                    child: FilledButton(
+                      onPressed: _photos.isEmpty ? null : _done,
+                      child: const Text('Done'),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
