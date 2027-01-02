@@ -17,6 +17,9 @@ class Store {
 
   final SharedPreferences _prefs;
 
+  /// Picks up what the background sending has written.
+  Future<void> reload() => _prefs.reload();
+
   static Future<Store> open() async =>
       Store._(await SharedPreferences.getInstance());
 

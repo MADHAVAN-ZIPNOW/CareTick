@@ -1,6 +1,6 @@
 {
-    "version":  "1.8.0",
+    "version":  "1.9.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "81bf4aa6d771d8c0e1bb46a5f2ac28b2a97778821bf319bb176c36eae7e7a7d0",
-    "notes":  "Quick camera: one tap per page. Pages are trimmed and sent to the sheet with no questions."
+    "sha256":  "8e23aa310e21269784dc61b12ec06fc1b5160ac50bb9c97c6701b5a673d81781",
+    "notes":  "Tap Confirm and close the app. Reading and sending carry on in the background."
 }

@@ -14,6 +14,7 @@ import 'package:caretick/screens/talk.dart';
 import 'package:caretick/voice.dart';
 import 'package:caretick/services.dart';
 import 'package:caretick/trim.dart';
+import 'package:caretick/jobs.dart';
 import 'package:image/image.dart' as img;
 import 'package:caretick/share.dart';
 import 'package:archive/archive.dart';
@@ -284,55 +285,44 @@ void main() {
   });
 
   for (final size in const [Size(320, 568), Size(360, 720)]) {
-    testWidgets('pages are collected, confirmed, read and listed at $size', (
+    testWidgets('confirmed pages are handed over and the screen closes at $size', (
       tester,
     ) async {
       usePhone(tester, size);
       final store = await Store.open();
       await store.connect('https://script.example/exec', 'code1');
-      final sent = <String>[];
-      final api = SheetApi(
-        store,
-        client: MockClient((request) async {
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          sent.add(body['action'] as String);
-          if (body['action'] != 'page') {
-            return http.Response('{"ok":true}', 200);
-          }
-          expect(body['forms'], contains('Pain score'));
-          return http.Response(
-            '{"ok":true,"form":"Pain score","emptyFields":[],'
-            '"nurseSign":"missing","doctorSign":"signed","readable":true,'
-            '"room":"208","date":"2026-12-29"}',
-            200,
-          );
-        }),
-      );
+      final handed = <String>[];
       await tester.pumpWidget(
         MaterialApp(
-          home: CaptureScreen(
-            store: store,
-            scan: () async => ['a.jpg', 'b.jpg'],
-            prepare: (_) async => [1, 2, 3],
-            api: api,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CaptureScreen(
+                      store: store,
+                      scan: () async => ['a.jpg', 'b.jpg'],
+                      submit: (photos) async => handed.addAll(photos),
+                    ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
           ),
         ),
       );
+      await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('2 pages'), findsOneWidget);
       await tester.tap(find.byTooltip('Delete page 2'));
       await tester.pumpAndSettle();
-      expect(find.text('1 pages'), findsOneWidget);
-      await tester.runAsync(() async {
-        await tester.tap(find.text('Confirm'));
-        await Future<void>.delayed(const Duration(seconds: 1));
-      });
+      await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
-      // No questions: it goes to the sheet and shows what was saved.
-      expect(sent, ['page', 'pull', 'write']);
-      expect(find.byType(FormsScreen), findsOneWidget);
-      expect(find.byType(TextField), findsNothing);
-      expect(store.history.single.room, '208');
+      expect(handed, ['a.jpg']);
+      expect(find.text('open'), findsOneWidget);
+      expect(find.text('Sending to the sheet. You can close the app.'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -635,5 +625,53 @@ void main() {
     final cut = img.decodeJpg(trimToPage((photo, [0.2, 0.1, 0.8, 0.9])))!;
     expect((cut.width, cut.height), (640, 672));
     expect(trimToPage((photo, [0.4, 0.4, 0.5, 0.5])), same(photo));
+  });
+
+  test('a waiting file survives a failure and is sent on the next run', () async {
+    final folder = Directory.systemTemp.createTempSync('caretick_job');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final photos = [
+      for (final n in ['a', 'b'])
+        (File('${folder.path}/$n.jpg')..writeAsBytesSync([1])).path,
+    ];
+    final root = Directory('${folder.path}/jobs');
+    await Job.create(root, photos);
+    final store = await Store.open();
+    await store.connect('https://script.example/exec', 'code1');
+    var online = false;
+    var reads = 0;
+    final api = SheetApi(
+      store,
+      client: MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['action'] != 'page') return http.Response('{"ok":true}', 200);
+        reads++;
+        // The second page fails while there is no network.
+        if (!online && reads > 1) return http.Response('', 500);
+        return http.Response(
+          '{"ok":true,"form":"Pain score","emptyFields":[],"readable":true,'
+          '"nurseSign":"not_asked","doctorSign":"signed","room":"208"}',
+          200,
+        );
+      }),
+    );
+    Future<List<int>> prepare(String path) async => [1];
+    await expectLater(
+      runJob(Job.pending(root).single, store, api, prepare: prepare),
+      throwsA(isA<SheetException>()),
+    );
+    expect(Job.pending(root).single.read, hasLength(1));
+    online = true;
+    reads = 0;
+    final entry = await runJob(
+      Job.pending(root).single,
+      store,
+      api,
+      prepare: prepare,
+    );
+    expect(reads, 1, reason: 'the page already read is not read again');
+    expect(entry.room, '208');
+    expect(Job.pending(root), isEmpty);
+    expect(store.history, hasLength(1));
   });
 }

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
+import '../background.dart';
+import '../jobs.dart';
 import '../models.dart';
 import '../services.dart';
 import '../share.dart';
@@ -22,7 +25,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _page = 0;
 
   /// Goes up when another chat is picked, so the chat screen starts afresh.
@@ -33,7 +36,47 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    FlutterForegroundTask.addTaskDataCallback(_onSending);
+    _resume();
     _lookForUpdate();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    FlutterForegroundTask.removeTaskDataCallback(_onSending);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _resume();
+  }
+
+  /// What the background sending is doing. Empty when nothing is waiting.
+  String _sending = '';
+
+  Future<void> _onSending(Object text) async {
+    await store.reload();
+    if (mounted) setState(() => _sending = '$text');
+  }
+
+  /// Carries on with anything left from last time.
+  Future<void> _resume() async {
+    var waiting = false;
+    try {
+      await store.reload();
+      waiting = Job.pending(await jobsFolder()).isNotEmpty;
+      if (waiting) {
+        await startSending();
+      } else {
+        _sending = '';
+      }
+    } catch (_) {
+      if (waiting) _sending = 'Not sent yet. Tap Retry.';
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _lookForUpdate() async {
@@ -43,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _open(Widget screen) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
-    if (mounted) setState(() {});
+    if (mounted) await _resume();
   }
 
   @override
@@ -82,8 +125,30 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        // Fades between Scan, Chat and History.
-        child: AnimatedSwitcher(
+        child: Column(
+          children: [
+            if (_sending.isNotEmpty)
+              Material(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.cloud_upload_outlined),
+                  title: Text(
+                    _sending,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: _sending.startsWith('Not sent')
+                      ? TextButton(
+                          onPressed: _resume,
+                          child: const Text('Retry'),
+                        )
+                      : null,
+                ),
+              ),
+            // Fades between Scan, Chat and History.
+            Expanded(
+              child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 220),
           child: KeyedSubtree(
             key: ValueKey((_page, _chat)),
@@ -93,6 +158,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? ChatPage(store: store)
                 : _HistoryPage(entries: store.history, store: store),
           ),
+              ),
+            ),
+          ],
         ),
       ),
       bottomNavigationBar: NavigationBar(

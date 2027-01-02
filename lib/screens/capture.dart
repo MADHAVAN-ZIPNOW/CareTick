@@ -1,17 +1,13 @@
 import 'dart:io';
-import 'dart:math';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../background.dart';
 import '../models.dart';
 import '../services.dart';
 import '../theme.dart';
-import '../trim.dart';
 import 'camera.dart';
-import 'forms.dart';
 import 'pager.dart';
 import 'photo.dart';
 import 'review.dart';
@@ -19,16 +15,6 @@ import 'review.dart';
 Future<List<String>> pickPages() async => [
   for (final photo in await ImagePicker().pickMultiImage()) photo.path,
 ];
-
-/// Small enough to send quickly, large enough to read handwriting.
-Future<List<int>> shrink(String path) async =>
-    await FlutterImageCompress.compressWithFile(
-      path,
-      minWidth: 1600,
-      minHeight: 1600,
-      quality: 85,
-    ) ??
-    await File(path).readAsBytes();
 
 /// Collect the pages and confirm. Claude reads them and fills the sheet.
 class CaptureScreen extends StatefulWidget {
@@ -38,8 +24,7 @@ class CaptureScreen extends StatefulWidget {
     this.fromGallery = false,
     this.scan,
     this.pick = pickPages,
-    this.prepare = shrink,
-    this.api,
+    this.submit = submitPages,
   });
 
   final Store store;
@@ -47,24 +32,17 @@ class CaptureScreen extends StatefulWidget {
   /// Takes the pages. Null means CareTick's own camera.
   final Future<List<String>> Function()? scan;
   final Future<List<String>> Function() pick;
-  final Future<List<int>> Function(String path) prepare;
-  final SheetApi? api;
+  /// Takes the confirmed pages away to be read and sent.
+  final Future<void> Function(List<String> photos) submit;
 
   @override
   State<CaptureScreen> createState() => _CaptureScreenState();
 }
 
 class _CaptureScreenState extends State<CaptureScreen> {
-  late final SheetApi _api = widget.api ?? SheetApi(widget.store);
   final _photos = <String>[];
-
-  /// What has been read already, so a retry only reads the rest.
-  final _read = <String, FormPage>{};
-  bool _reading = false;
+  bool _sending = false;
   String _error = '';
-
-  /// Set once every page is read, so that a failed send can be tried again.
-  SheetEntry? _entry;
 
   @override
   void initState() {
@@ -87,10 +65,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
     try {
       final photos = await source();
       if (mounted) {
-        setState(() {
-          _photos.addAll(photos);
-          _entry = null;
-        });
+        setState(() => _photos.addAll(photos));
       }
     } catch (_) {
       if (mounted) {
@@ -103,42 +78,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
   }
 
   Future<void> _confirm() async {
-    setState(() {
-      _reading = true;
-      _error = '';
-    });
     final store = widget.store;
-    final forms = [...documentNames, ...store.newForms];
-    final waiting = [
-      for (final p in _photos)
-        if (!_read.containsKey(p)) p,
-    ];
-    var next = 0;
-    // Three pages at a time.
-    Future<void> worker() async {
-      while (next < waiting.length && mounted) {
-        final path = waiting[next++];
-        try {
-          if (store.connected) {
-            final picture = await widget.prepare(path);
-            final page = await _api.readPage(path, picture, forms);
-            _read[path] = await _trimmed(page, picture);
-          }
-        } on SheetException catch (e) {
-          _error = e.message;
-        } catch (_) {
-          _error = 'A photo could not be opened.';
-        }
-        if (mounted) setState(() {});
-      }
-    }
-
-    await Future.wait([worker(), worker(), worker()]);
-    if (!mounted) return;
-    if (store.connected && _photos.any((p) => !_read.containsKey(p))) {
-      setState(() => _reading = false);
-      return;
-    }
     if (!store.connected) {
       // Practice mode has no sheet, so the example marks are only shown.
       final entry = SheetEntry(
@@ -155,111 +95,43 @@ class _CaptureScreenState extends State<CaptureScreen> {
       );
       return;
     }
-    await _send();
-  }
-
-  /// Writes to the sheet with no questions asked. An older file of the same
-  /// patient is updated, not doubled.
-  Future<void> _send() async {
-    final store = widget.store;
+    setState(() {
+      _sending = true;
+      _error = '';
+    });
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final fresh = _entry ??= SheetEntry.fromPages(
-      await _keep([for (final p in _photos) _read[p]!]),
-      newForms: store.newForms,
-    );
-    final previous = previousOf(
-      store.history,
-      fresh,
-      room: fresh.room,
-      patient: fresh.patient,
-      date: fresh.date,
-    );
-    final admission = fresh.pagesOf(documentNames.first).isNotEmpty;
-    // The sheet needs a heading for the column: the room, else the name.
-    var room = fresh.room.isNotEmpty ? fresh.room : previous?.room ?? '';
-    if (room.isEmpty) room = fresh.patient;
-    if (room.isEmpty) room = 'No room';
-    final entry = combine(
-      previous,
-      fresh,
-      // A page that could not be judged is red, so that someone looks at it.
-      manual: {
-        for (var i = 0; i < fresh.names.length; i++)
-          if (fresh.markAt(i) == Mark.unclear) fresh.names[i]: Mark.incomplete,
-      },
-      room: room,
-      patient: fresh.patient,
-      date: previous != null && !admission ? previous.date : fresh.date,
-    );
     try {
-      await _api.save(entry, changed: {for (final p in fresh.pages) p.form});
-    } on SheetException catch (e) {
+      await widget.submit(List.of(_photos));
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _error = e.message;
-          _reading = false;
+          _sending = false;
+          _error = 'Could not start sending. Please tap Confirm again.';
         });
       }
       return;
     }
-    await store.addNewForms(entry.extra.keys);
-    await store.addHistory(entry, replacing: previous);
-    if (!mounted) return;
     messenger.showSnackBar(
-      const SnackBar(content: Text('Sent to the sheet.')),
-    );
-    await navigator.pushReplacement(
-      MaterialPageRoute(
-        builder: (_) => FormsScreen(entry: entry, store: store),
+      const SnackBar(
+        content: Text('Sending to the sheet. You can close the app.'),
       ),
     );
-  }
-
-  /// A copy of the photo cut to the paper, if the paper was found.
-  Future<FormPage> _trimmed(FormPage page, List<int> picture) async {
-    final box = page.box;
-    if (box == null) return page;
-    try {
-      final cut = await compute(trimToPage, (
-        Uint8List.fromList(picture),
-        box,
-      ));
-      final file = await File('${page.path}_page.jpg').writeAsBytes(cut);
-      return FormPage.fromJson(page.toJson(), file.path);
-    } catch (_) {
-      return page;
-    }
-  }
-
-  /// Keeps each photo under its form's name, as the scanner's files are
-  /// temporary.
-  Future<List<FormPage>> _keep(List<FormPage> pages) async {
-    final count = <String, int>{};
-    final stamp = DateTime.now().millisecondsSinceEpoch;
-    final kept = <FormPage>[];
-    for (final page in pages) {
-      final n = count.update(page.form, (v) => v + 1, ifAbsent: () => 1);
-      var path = page.path;
-      try {
-        path = await widget.store.keepPage(page.path, stamp, page.form, n);
-      } catch (_) {
-        // Keep the original if it cannot be copied.
-      }
-      kept.add(FormPage.fromJson(page.toJson(), path));
-    }
-    return kept;
+    navigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final left = _photos.where((p) => !_read.containsKey(p)).length;
     return Scaffold(
       appBar: AppBar(
         title: Text('${_photos.length} pages'),
       ),
-      body: SafeArea(child: _reading ? _progress() : _grid()),
-      bottomNavigationBar: _reading
+      body: SafeArea(
+        child: _sending
+            ? const Center(child: CircularProgressIndicator())
+            : _grid(),
+      ),
+      bottomNavigationBar: _sending
           ? null
           : SafeArea(
               child: Padding(
@@ -271,12 +143,8 @@ class _CaptureScreenState extends State<CaptureScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
-                          left == 0
-                              ? '$_error\nTap Confirm to send again.'
-                              : '$_error\n$left pages not read. Try again, '
-                                    'or delete them.',
+                          _error,
                           textAlign: TextAlign.center,
-                          maxLines: 4,
                           style: const TextStyle(color: AppColors.red),
                         ),
                       ),
@@ -305,28 +173,6 @@ class _CaptureScreenState extends State<CaptureScreen> {
             ),
     );
   }
-
-  Widget _progress() => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const CircularProgressIndicator(),
-        const SizedBox(height: 16),
-        Text(
-          _read.length == _photos.length
-              ? 'Writing to the sheet…'
-              : 'Reading page ${min(_read.length + 1, _photos.length)} '
-                    'of ${_photos.length}…',
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Keep this screen open',
-          style: TextStyle(color: AppColors.muted),
-        ),
-      ],
-    ),
-  );
 
   Widget _grid() {
     if (_photos.isEmpty) {
@@ -406,8 +252,7 @@ class _CaptureScreenState extends State<CaptureScreen> {
             tooltip: 'Delete page ${i + 1}',
             visualDensity: VisualDensity.compact,
             onPressed: () => setState(() {
-              _read.remove(_photos.removeAt(i));
-              _entry = null;
+              _photos.removeAt(i);
               if (_photos.isEmpty) _error = '';
             }),
             icon: const Icon(Icons.close_rounded, size: 18),
