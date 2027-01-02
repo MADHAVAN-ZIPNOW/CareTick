@@ -1,5 +1,6 @@
-# CareTick: writes the checked marks into this WPS sheet. Click Run.
+# CareTick: writes the checked marks into this WPS sheet. Click Run once and leave it running.
 import datetime
+import time
 
 import requests
 
@@ -128,13 +129,30 @@ def fill(entry):
     return col, len(marks)
 
 
-entries = call("pull")["entries"]
-if not entries:
+def run_once():
+    """Writes everything waiting. Returns how many files were found."""
+    entries = call("pull")["entries"]
+    for entry in entries:
+        try:
+            col, changed = fill(entry)
+            call("done", entries=[{"key": entry["key"], "stamp": entry["stamp"]}])
+            print(f"Room {entry['room']} ({entry['date']}): column {col}, {changed} cells changed.")
+        except Exception as error:
+            print(f"Room {entry['room']} ({entry['date']}): NOT written. {error}")
+    return len(entries)
+
+
+# Click Run once: it keeps looking for new files from the phone for this long.
+# Set to 0 to write what is waiting and stop.
+WATCH_MINUTES = 60
+EVERY_SECONDS = 20
+
+if not run_once():
     print("Nothing new from CareTick.")
-for entry in entries:
+end = time.time() + WATCH_MINUTES * 60
+while time.time() < end:
+    time.sleep(EVERY_SECONDS)
     try:
-        col, changed = fill(entry)
-        call("done", entries=[{"key": entry["key"], "stamp": entry["stamp"]}])
-        print(f"Room {entry['room']} ({entry['date']}): column {col}, {changed} cells changed.")
-    except Exception as error:
-        print(f"Room {entry['room']} ({entry['date']}): NOT written. {error}")
+        run_once()
+    except Exception as error:  # no internet for a moment: try again
+        print(f"Could not check: {error}")
