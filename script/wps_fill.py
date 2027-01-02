@@ -1,4 +1,7 @@
 # CareTick: writes the checked marks into this WPS sheet. Click Run once and leave it running.
+# What WPS itself provides, noted before this script adds its own names.
+GIVEN = sorted(n for n in list(globals()) if not n.startswith("_"))
+
 import datetime
 import time
 
@@ -73,6 +76,64 @@ def read():
     return [list(row) + [None] * (52 - len(row)) for row in grid]
 
 
+def rgb(red, green, blue):
+    return red + green * 256 + blue * 65536
+
+
+# The same colours the sheet already uses.
+COLOURS = {"✓": rgb(0, 255, 0), "✗": rgb(255, 0, 0),
+           "✘": rgb(51, 102, 255), "N/A": rgb(192, 192, 192)}
+
+
+def sheet_object():
+    """The sheet as an object that can be coloured, or None."""
+    for name in ("Application", "app", "wps"):
+        try:
+            found = eval(name)
+            try:
+                return found.Sheets(SHEET)
+            except Exception:
+                return found.Worksheets.Item(SHEET)
+        except Exception:
+            pass
+    return None
+
+
+def paint(column, first_row):
+    """Colours every mark in the column to match its symbol, replacing a wrong
+    colour. A hand-written "×" is left alone, as it may be red or blue."""
+    grid = read()
+    sheet = sheet_object()
+    try:
+        if sheet is None:
+            raise RuntimeError("no sheet object")
+        for r in range(first_row, ROWS):
+            colour = COLOURS.get(text(grid[r][column]))
+            if colour is None:
+                continue
+            inside = sheet.Range(f"{letter(column)}{r + 1}").Interior
+            inside.Color = colour
+            if int(inside.Color) != colour:
+                raise RuntimeError("the colour did not stay")
+        return True
+    except Exception as error:
+        print(f"Colours NOT set ({error}). Send this line: {GIVEN}")
+        return False
+
+
+def repaint():
+    """Puts the colours right in columns written by CareTick earlier."""
+    grid = read()
+    head = next((r for r in range(58) if key(grid[r][1]) == "name of documents"), None)
+    if head is None:
+        return
+    for column in range(2, 52):
+        marks = {text(grid[r][column]) for r in range(head + 2, ROWS)}
+        # Only CareTick writes these two crosses.
+        if marks & {"✗", "✘"} and not paint(column, head + 2):
+            return
+
+
 def fill(entry):
     grid = read()
     head = next((r for r in range(58) if key(grid[r][1]) == "name of documents"), None)
@@ -126,6 +187,7 @@ def fill(entry):
     after = read()
     if any(text(after[r][column]) != mark for r, mark in marks.items()):
         raise RuntimeError(f"Column {col} does not show the marks. Please check it.")
+    paint(column, head + 2)
     return col, len(marks)
 
 
@@ -147,6 +209,7 @@ def run_once():
 WATCH_MINUTES = 60
 EVERY_SECONDS = 20
 
+repaint()
 if not run_once():
     print("Nothing new from CareTick.")
 end = time.time() + WATCH_MINUTES * 60
