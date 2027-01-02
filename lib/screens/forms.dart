@@ -40,7 +40,7 @@ class FormsScreen extends StatelessWidget {
 
   final SheetEntry entry;
 
-  static const _rowHeight = 88.0;
+  static const _rowHeight = 156.0;
 
   @override
   Widget build(BuildContext context) {
@@ -107,28 +107,68 @@ class FormsScreen extends StatelessWidget {
   Widget _row(BuildContext context, int i) {
     final name = entry.names[i];
     final pages = entry.pagesOf(name);
+    final reason = reasonFor(pages);
     return SizedBox(
       height: _rowHeight,
-      child: ListTile(
+      child: InkWell(
         onTap: () => showPages(context, name, pages),
-        leading: SizedBox(
-          width: 48,
-          height: 60,
-          child: Image.file(
-            File(pages.first.path),
-            fit: BoxFit.cover,
-            cacheWidth: 150,
-            errorBuilder: (_, _, _) =>
-                const Icon(Icons.description_outlined, color: AppColors.muted),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 36,
+                    height: 44,
+                    child: Image.file(
+                      File(pages.first.path),
+                      fit: BoxFit.cover,
+                      cacheWidth: 120,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.description_outlined,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  MarkChip(entry.markAt(i)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              // Every word is shown: a long list is made smaller, not cut.
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: box.maxWidth,
+                      child: Text(
+                        reason.isEmpty ? 'Everything filled' : reason,
+                        style: const TextStyle(fontSize: 13, height: 1.3),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+            ],
           ),
         ),
-        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          reasonFor(pages).isEmpty ? 'Everything filled' : reasonFor(pages),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: MarkChip(entry.markAt(i)),
       ),
     );
   }

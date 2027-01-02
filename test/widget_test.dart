@@ -786,4 +786,29 @@ void main() {
     expect(store.outbox, isEmpty);
     expect(store.directSheet, isTrue);
   });
+
+  for (final size in const [Size(320, 568), Size(360, 720)]) {
+    testWidgets('the update pop-up fits at $size', (tester) async {
+      usePhone(tester, size);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showUpdatePopup(
+                context,
+                AppUpdate('9.0.0', 'https://example.com/a.apk', null, 'News'),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('New version 9.0.0'), findsOneWidget);
+      expect(find.text('Update'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

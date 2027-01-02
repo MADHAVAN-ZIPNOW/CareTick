@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 
 /// This build's version. publish.ps1 keeps it the same as pubspec.yaml.
-const appVersion = '1.10.1';
+const appVersion = '1.10.2';
 
 /// Where each new release is announced.
 const updateFeed =
@@ -127,21 +127,115 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     }
   }
 
+  /// The part downloaded, from 0 to 1, while it is downloading.
+  double? get _done {
+    final found = RegExp(r'(\d+)%').firstMatch(_status ?? '');
+    return found == null ? null : int.parse(found[1]!) / 100;
+  }
+
+  static const _colours = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [Color(0xFF6C4DF6), Color(0xFF1FB6C9), Color(0xFF35C48D)],
+  );
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('New version ${widget.update.version}'),
-    content: Text(
-      _status ??
-          (widget.update.notes.isEmpty
-              ? 'Please update CareTick to get the latest changes.'
-              : widget.update.notes),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Later'),
+  Widget build(BuildContext context) => Dialog(
+    clipBehavior: Clip.antiAlias,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+    // Shrinks on a very small screen.
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+              decoration: const BoxDecoration(gradient: _colours),
+              child: Column(
+                children: [
+                  const CircleAvatar(
+                    radius: 32,
+                    backgroundColor: Colors.white,
+                    child: Icon(
+                      Icons.rocket_launch_rounded,
+                      size: 34,
+                      color: Color(0xFFFF7A45),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'New version ${widget.update.version}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
+              child: Column(
+                children: [
+                  Text(
+                    _status ??
+                        (widget.update.notes.isEmpty
+                            ? 'Please update CareTick to get the latest changes.'
+                            : widget.update.notes),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 15, height: 1.35),
+                  ),
+                  if (_busy) ...[
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(
+                      value: _done,
+                      minHeight: 8,
+                      borderRadius: BorderRadius.circular(8),
+                      color: const Color(0xFF6C4DF6),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: _busy ? null : _colours,
+                      color: _busy ? Colors.grey : null,
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: TextButton(
+                        onPressed: _busy ? null : _start,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          disabledForegroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        child: const Text(
+                          'Update',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Later'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-      TextButton(onPressed: _busy ? null : _start, child: const Text('Update')),
-    ],
+    ),
   );
 }

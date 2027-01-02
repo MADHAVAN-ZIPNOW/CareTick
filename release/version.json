@@ -1,6 +1,6 @@
 {
-    "version":  "1.10.1",
+    "version":  "1.10.2",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "cec0c28893d2b80c1a337f12b137808dcc1c64bfb217b0eada8c47b4cc764c18",
-    "notes":  "Faster saving after a correction, and a clearer History screen."
+    "sha256":  "764024b9100ce13c206f1b6b948ce6181d971634b59d9d7ddbc66b87cc39f210",
+    "notes":  "Colourful update pop-up, full text on the form list, a clearer History screen and faster saving."
 }
