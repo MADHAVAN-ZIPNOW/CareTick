@@ -971,4 +971,38 @@ void main() {
     expect(store.history, isEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  test('only the photos still shown are kept on the phone', () async {
+    final docs = await Directory.systemTemp.createTemp('caretick');
+    addTearDown(() => docs.delete(recursive: true));
+    final store = await Store.open();
+    Future<File> photo(String path) async =>
+        (await File('${docs.path}/$path').create(recursive: true));
+    final old = await photo('patient_1/Admission Form 1.jpg');
+    final fresh = await photo('patient_2/Admission Form 1.jpg');
+    final other = await photo('profile.jpg');
+    final first = SheetEntry.fromPages([
+      FormPage(form: 'Admission Form', path: old.path, patient: 'Asha'),
+    ]);
+    await store.addHistory(first);
+    final second = SheetEntry.fromPages([
+      FormPage(form: 'Admission Form', path: fresh.path, patient: 'Asha'),
+    ]);
+    await store.addHistory(second, replacing: first);
+
+    // While a file waits to be sent, nothing is touched.
+    final job = await Job.create(Directory('${docs.path}/jobs'), [other.path]);
+    await removeUnusedPhotos(store, docs);
+    expect(old.existsSync(), isTrue);
+    await job.folder.delete(recursive: true);
+
+    await removeUnusedPhotos(store, docs);
+    expect(old.existsSync(), isFalse, reason: 'replaced by a newer photo');
+    expect(fresh.existsSync(), isTrue);
+    expect(other.existsSync(), isTrue, reason: 'not a patient photo');
+
+    await store.deleteHistory(second);
+    await removeUnusedPhotos(store, docs);
+    expect(fresh.existsSync(), isFalse, reason: 'deleted from history');
+  });
 }

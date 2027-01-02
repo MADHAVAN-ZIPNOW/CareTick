@@ -66,9 +66,9 @@ class Job {
     final jobs = <Job>[];
     for (final folder in folders) {
       try {
-        final json =
-            jsonDecode(File('${folder.path}/job.json').readAsStringSync())
-                as Map<String, dynamic>;
+        final json = jsonDecode(
+          File('${folder.path}/job.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
         jobs.add(
           Job(folder, List<String>.from(json['photos'] as List), {
             for (final e in (json['read'] as Map).entries)
@@ -201,4 +201,37 @@ Future<SheetEntry> _send(Store store, SheetApi api, SheetEntry fresh) async {
   await store.addNewForms(entry.extra.keys);
   await store.addHistory(entry, replacing: previous);
   return entry;
+}
+
+/// Deletes the patient photos that no saved entry shows any more: replaced by a
+/// newer photo, or deleted from History. [documents] is the app's own folder.
+/// Does nothing while a file is waiting to be sent, as its photos are not in
+/// History yet.
+Future<void> removeUnusedPhotos(Store store, Directory documents) async {
+  await store.reload();
+  if (Job.pending(Directory('${documents.path}/jobs')).isNotEmpty) return;
+  String plain(String path) => path.replaceAll('\\', '/');
+  final used = <String>{
+    for (final e in store.history) ...[
+      for (final p in e.pages) plain(p.path),
+      if (e.photoPath != null) plain(e.photoPath!),
+    ],
+  };
+  String nameOf(FileSystemEntity f) => plain(f.path).split('/').last;
+  for (final item in documents.listSync()) {
+    try {
+      if (item is Directory && nameOf(item).startsWith('patient_')) {
+        for (final file in item.listSync().whereType<File>()) {
+          if (!used.contains(plain(file.path))) await file.delete();
+        }
+        if (item.listSync().isEmpty) await item.delete();
+      } else if (item is File &&
+          nameOf(item).startsWith('chart_') &&
+          !used.contains(plain(item.path))) {
+        await item.delete();
+      }
+    } catch (_) {
+      // Tried again the next time.
+    }
+  }
 }

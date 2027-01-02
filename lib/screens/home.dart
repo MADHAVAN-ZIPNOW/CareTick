@@ -99,6 +99,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         await startSending();
       } else {
         _sending = '';
+        unawaited(cleanPhotos());
       }
     } catch (_) {
       if (waiting) _sending = 'Not sent yet. Tap Retry.';
@@ -344,7 +345,8 @@ class _HistoryPageState extends State<_HistoryPage> {
         title: const Text('Delete from history?'),
         content: Text(
           '${e.patient.isEmpty ? 'Room ${e.room}' : e.patient}\n\n'
-          'It is removed from this phone. The sheet is not changed.',
+          'Its photos are deleted from this phone. '
+          'The sheet is not changed.',
         ),
         actions: [
           TextButton(
@@ -360,6 +362,7 @@ class _HistoryPageState extends State<_HistoryPage> {
     );
     if (sure != true) return;
     await widget.store.deleteHistory(e);
+    unawaited(cleanPhotos());
     if (mounted) setState(() {});
   }
 

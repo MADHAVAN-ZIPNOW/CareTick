@@ -12,6 +12,18 @@ import 'services.dart';
 Future<Directory> jobsFolder() async =>
     Directory('${(await getApplicationDocumentsDirectory()).path}/jobs');
 
+/// Removes photos that are no longer shown anywhere.
+Future<void> cleanPhotos() async {
+  try {
+    await removeUnusedPhotos(
+      await Store.open(),
+      await getApplicationDocumentsDirectory(),
+    );
+  } catch (e) {
+    debugPrint('$e');
+  }
+}
+
 /// Runs the waiting jobs in an Android service with a notification, so they go
 /// on after the app is closed.
 @pragma('vm:entry-point')
@@ -80,7 +92,9 @@ class _Sender extends TaskHandler {
           }
         } while (_again);
         if (problem.isEmpty) break;
-        if (attempt < 3) await Future<void>.delayed(const Duration(seconds: 30));
+        if (attempt < 3) {
+          await Future<void>.delayed(const Duration(seconds: 30));
+        }
       }
     } catch (e) {
       debugPrint('$e');
@@ -88,6 +102,7 @@ class _Sender extends TaskHandler {
     }
     _working = false;
     if (problem.isEmpty) {
+      await cleanPhotos();
       FlutterForegroundTask.sendDataToMain('');
       await FlutterForegroundTask.stopService();
     } else {

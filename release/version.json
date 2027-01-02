@@ -1,6 +1,6 @@
 {
-    "version":  "1.13.0",
+    "version":  "1.14.0",
     "url":  "https://raw.githubusercontent.com/MADHAVAN-ZIPNOW/CareTick/main/release/caretick.apk",
-    "sha256":  "0f5b487f9c3d633bec9d9544aa6bb284f8d18e536235464a2b7c448eb1507f13",
-    "notes":  "Voice starts sooner, tap a mark to change it, and delete from History."
+    "sha256":  "3139ffbd95b74d6063e73e59ed6161af69f556be3345a1c7332f9f330be7c6dc",
+    "notes":  "Keeps one photo only: replaced and deleted photos are removed from the phone."
 }
